@@ -6,12 +6,13 @@ suddenly walking overhead.
 
 ## Status
 
-Steps 1–16 of the build plan are complete: repo scaffold, deterministic seeded
+Steps 1–18 of the build plan are complete: repo scaffold, deterministic seeded
 RNG, level generator, gravity/physics model with flux field, sustained-input flip
 charge (Inertia), loot physics, enemy patrol/chase/damage, flux-coupled combat
-and scoring, run loop with floor progression and CLI, autopilot bot, and the
-Canvas renderer (camera, tilemap, entities, gravity-flip screen roll animation,
-HUD with Inertia charge meter and live Flux readout).
+and scoring, run loop with floor progression and CLI, autopilot bot, the Canvas
+renderer (camera, tilemap, entities, gravity-flip screen roll animation, HUD with
+Inertia charge meter and live Flux readout), and the plugin API boundary (typed
+session interface, event emitter, JSON serialization).
 
 ## Run it locally
 
@@ -30,7 +31,9 @@ npm run balance                            # balance sweep
   identically in Node (tests, CLI, bot) and the browser. Public API:
   `createRun(seed)`, `applyInput(run, action, heldMs)`, `stepRun(run)`,
   `summarizeRun(run)`, plus the autopilot bot (`createBotState`, `botStep`,
-  `runBot`).
+  `runBot`), the plugin session API (`createSession`, `restoreSession`), the
+  event emitter (`createEmitter`), and JSON serialization (`getState`,
+  `loadState`, `serializeRun`, `deserializeRun`).
 - `src/render` — Canvas 2D renderer: camera with smooth follow, tilemap
   rendering, entity drawing (player, enemies, loot, exit portal), gravity-flip
   screen roll animation, and HUD (Inertia charge meter, Flux readout, score,
@@ -48,7 +51,7 @@ npm run balance                            # balance sweep
 ## Tests
 
 ```bash
-npm test                          # everything (118 tests, 11 files)
+npm test                          # everything (143 tests, 12 files)
 npm run test -- core              # scaffold smoke test
 npm run test -- generator         # RNG + level generator determinism
 npm run test -- physics           # gravity vector, flux field, fixed-dt step
@@ -60,17 +63,32 @@ npm run test -- run               # run loop, floor progression, CLI
 npm run test -- bot               # autopilot bot (3/5 seeds reach exit)
 npm run test -- render-smoke      # Canvas renderer jsdom smoke test
 npm run test -- shell-smoke       # browser shell jsdom smoke test
+npm run test -- plugin-api        # plugin API boundary (DOM-free verification)
 ```
 
 ## Becoming a plugin (gravityquest-core)
 
 `src/core` has zero DOM, canvas, or window references and exposes a stable
-public API (`createRun`, `applyInput`, `stepRun`, `summarizeRun`, the bot, and
-the flux/inertia constants). To wrap GravityQuest as a plugin:
+public API. The plugin boundary is frozen at step 18: the core simulation is
+verified DOM-free (a full run completes with `window`, `document`, and
+`navigator` deleted), and the typed session interface (`createSession`,
+`restoreSession`) plus the event emitter (`createEmitter`) and JSON
+serialization (`getState`, `loadState`, `serializeRun`, `deserializeRun`) are
+the stable surface any host should depend on.
+
+To wrap GravityQuest as a plugin:
 
 1. Publish `src/core` as a package (`gravityquest-core`) with typed
    declarations (`tsc --emitDeclarationOnly`).
 2. Any host — VS Code panel, Obsidian pane, browser extension, chat bot,
-   terminal TUI — supplies its own input mapping (calling `applyInput`) and
-   rendering surface (reading the run state), and can drive runs headlessly in
-   Node for server-side or CI use, exactly like `src/shell` and `src/cli` do.
+   terminal TUI — creates a session with `createSession(seed)`, drives it
+   through `input(action, heldMs)` and `step()`, reads state with
+   `getState()` or `getSummary()`, and subscribes to simulation events
+   (`flip`, `lootLanded`, `enemyFlipped`, `damage`, `runEnd`) with
+   `on(type, listener)`. The session can be serialized to JSON with
+   `serialize()` and restored with `restoreSession(json)` for save/load,
+   network play, or replay.
+3. The host supplies its own input mapping (calling `session.input`) and
+   rendering surface (reading `session.getState()`), and can drive runs
+   headlessly in Node for server-side or CI use, exactly like `src/shell`
+   and `src/cli` do.

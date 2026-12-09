@@ -464,3 +464,37 @@ export {
   type BotState,
   type BotAction,
 } from './bot';
+
+// Plugin API (step 18): the stable, typed boundary between the core simulation
+// and any host. A host creates a session with createSession(seed), drives it
+// through input/step, reads state with getState/getSummary, and subscribes to
+// events with on(type, listener). The session can be serialized to JSON and
+// restored with restoreSession(json).
+export {
+  PLUGIN_API_VERSION,
+  createSession,
+  restoreSession,
+  type PluginSession,
+} from './plugin';
+export {
+  createEmitter,
+  type CoreEvent,
+  type CoreEventType,
+  type CoreListener,
+  type Unsubscribe,
+  type CoreEmitter,
+  type FlipEvent,
+  type LootLandedEvent,
+  type EnemyFlippedEvent,
+  type DamageEvent,
+  type RunEndEvent,
+} from './events';
+export {
+  getState,
+  loadState,
+  serializeRun,
+  deserializeRun,
+  type RunSnapshot,
+  type LevelSnapshot,
+  type PhysicsSnapshot,
+} from './serialize';
