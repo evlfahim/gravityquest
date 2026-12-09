@@ -13,9 +13,11 @@
     "balance": "tsx src/cli/balance.ts"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
+    "jsdom": "^31.0.1",
+    "tsx": "^4.19.1",
     "typescript": "^5.5.4",
     "vite": "^5.4.8",
-    "vitest": "^2.1.2",
-    "tsx": "^4.19.1"
+    "vitest": "^2.1.2"
   }
 }
