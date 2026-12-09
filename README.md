@@ -6,10 +6,12 @@ suddenly walking overhead.
 
 ## Status
 
-Step 1 of the build plan is complete: repo scaffold (TypeScript strict, Vite,
-Vitest, npm scripts, `src/core` / `src/render` / `src/cli` folders) with a
-passing smoke test. Simulation, physics, loot, enemies, bot, renderer, and CLI
-land in later steps.
+Steps 1–2 of the build plan are complete: repo scaffold (TypeScript strict,
+Vite, Vitest, npm scripts, `src/core` / `src/render` / `src/cli` folders), plus
+a deterministic seeded RNG (`src/core/rng.ts`, mulberry32) and a pure-data
+level generator (`src/core/level.ts`) producing rooms, ledges, ceiling
+anchors, and an exit portal — verified identical map hashes per seed.
+Physics, loot, enemies, bot, renderer, and CLI land in later steps.
 
 ## Run it locally
 
@@ -38,4 +40,5 @@ npm run balance                            # balance sweep (step 13)
 ```bash
 npm test                          # everything
 npm run test -- core              # filter by name
+npm run test -- generator         # RNG + level generator determinism
 ```
