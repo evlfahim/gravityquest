@@ -6,12 +6,15 @@ suddenly walking overhead.
 
 ## Status
 
-Steps 1–2 of the build plan are complete: repo scaffold (TypeScript strict,
-Vite, Vitest, npm scripts, `src/core` / `src/render` / `src/cli` folders), plus
-a deterministic seeded RNG (`src/core/rng.ts`, mulberry32) and a pure-data
-level generator (`src/core/level.ts`) producing rooms, ledges, ceiling
-anchors, and an exit portal — verified identical map hashes per seed.
-Physics, loot, enemies, bot, renderer, and CLI land in later steps.
+Steps 1–3 of the build plan are complete: repo scaffold (TypeScript strict,
+Vite, Vitest, npm scripts, `src/core` / `src/render` / `src/cli` folders), a
+deterministic seeded RNG (`src/core/rng.ts`, mulberry32), a pure-data level
+generator (`src/core/level.ts`), and the gravity/physics model
+(`src/core/physics.ts`): a single gravity vector per run, a fixed-dt
+(1/60 s) integration step with tile collision, and the per-cell Gravity Flux
+field — a committed flip spikes flux in the player's active zone and it decays
+(×0.96/tick) toward zero. Loot, enemies, bot, renderer, and CLI land in later
+steps.
 
 ## Run it locally
 
@@ -41,4 +44,5 @@ npm run balance                            # balance sweep (step 13)
 npm test                          # everything
 npm run test -- core              # filter by name
 npm run test -- generator         # RNG + level generator determinism
+npm run test -- physics           # gravity vector, flux field, fixed-dt step
 ```
