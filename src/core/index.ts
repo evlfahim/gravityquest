@@ -22,6 +22,13 @@ import {
   addLootCharge,
   type InertiaState,
 } from './flip';
+import { createRng } from './rng';
+import {
+  createLootState,
+  stepLoot,
+  tryCollectLoot,
+  type LootState,
+} from './loot';
 
 export const CORE_VERSION = '0.2.0';
 
@@ -63,6 +70,13 @@ export {
   addLootCharge,
 } from './flip';
 export type { InertiaState } from './flip';
+export {
+  LOOT_PICKUP_RADIUS,
+  createLootState,
+  stepLoot,
+  tryCollectLoot,
+} from './loot';
+export type { LootState, LootItem, LootKind } from './loot';
 
 /** Input actions the shell (or bot) can send to the core. */
 export type InputAction =
@@ -80,6 +94,8 @@ export interface RunState {
   inertia: InertiaState;
   /** Horizontal intent: -1, 0, or 1 (set by move input, applied each tick). */
   moveDir: -1 | 0 | 1;
+  /** Loot items in the level, inheriting the gravity vector. */
+  loot: LootState;
 }
 
 /** Create a fresh run for a deterministic seed. */
@@ -95,6 +111,7 @@ export function createRun(seed: number): RunState {
     physics: createPhysicsState(level),
     inertia: createInertiaState(),
     moveDir: 0,
+    loot: createLootState(level, createRng(seed ^ 0x10019)),
   };
 }
 
@@ -136,9 +153,15 @@ export function stepRun(run: RunState): void {
   physics.player.vx = run.moveDir * MOVE_SPEED;
   const oldX = physics.player.x;
   stepPhysics(level, physics);
+  stepLoot(level, physics, run.loot);
   const moved = Math.abs(physics.player.x - oldX);
   if (moved > 0) {
     addMoveCharge(inertia, moved);
+  }
+  // Loot is collectible only from its resting side; picking one up refills
+  // Inertia charge (loot is literally above you — flipping pays).
+  if (tryCollectLoot(physics, run.loot)) {
+    addLootCharge(inertia);
   }
   run.tick += 1;
 }

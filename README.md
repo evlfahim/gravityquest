@@ -6,14 +6,14 @@ suddenly walking overhead.
 
 ## Status
 
-Steps 1–4 of the build plan are complete: repo scaffold (TypeScript strict,
+Steps 1–5 of the build plan are complete: repo scaffold (TypeScript strict,
 Vite, Vitest, npm scripts, `src/core` / `src/render` / `src/cli` folders), a
 deterministic seeded RNG (`src/core/rng.ts`, mulberry32), a pure-data level
 generator (`src/core/level.ts`), the gravity/physics model
-(`src/core/physics.ts`), and the sustained-input flip charge (`src/core/flip.ts`):
-holding the flip key accumulates Inertia, a tap never flips, committing spends
-charge, and movement/loot/hits refill it. Loot, enemies, bot, renderer, and CLI
-land in later steps.
+(`src/core/physics.ts`), the sustained-input flip charge (`src/core/flip.ts`),
+and loot physics (`src/core/loot.ts`): loot inherits the run's gravity vector,
+falls upward after a flip, settles on the opposite surface, and is collectible
+only from its resting side. Enemies, bot, renderer, and CLI land in later steps.
 
 ## Run it locally
 
@@ -45,4 +45,5 @@ npm run test -- core              # filter by name
 npm run test -- generator         # RNG + level generator determinism
 npm run test -- physics           # gravity vector, flux field, fixed-dt step
 npm run test -- flip              # sustained-input flip charge (Inertia)
+npm run test -- loot              # loot gravity inheritance + resting side
 ```

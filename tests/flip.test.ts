@@ -14,6 +14,7 @@ import {
   INERTIA_CHARGE_RATE,
   INERTIA_FLIP_COST,
   INERTIA_MOVE_REGEN,
+  INERTIA_LOOT_REGEN,
   type RunState,
 } from '../src/core';
 
@@ -110,10 +111,12 @@ describe('charge refills', () => {
     applyInput(run, 'moveRight');
     for (let i = 0; i < 60; i += 1) stepRun(run);
     expect(run.inertia.charge).toBeGreaterThan(afterFlip);
-    // The refill is bounded by tiles * rate (no free infinite regen).
+    // The refill is bounded by tiles * rate (no free infinite regen). Loot
+    // pickups may also add charge, so the bound includes pickup regen.
     const tiles = 60 * 8 * (1 / 60); // MOVE_SPEED * 1 s, upper bound
+    const lootBonus = run.loot.collected * INERTIA_LOOT_REGEN;
     expect(run.inertia.charge).toBeLessThanOrEqual(
-      afterFlip + INERTIA_MOVE_REGEN * tiles + 1e-6,
+      afterFlip + INERTIA_MOVE_REGEN * tiles + lootBonus + 1e-6,
     );
   });
 
