@@ -6,16 +6,20 @@ suddenly walking overhead.
 
 ## Status
 
-Steps 1–19 of the build plan are complete: repo scaffold, deterministic seeded
+All 25 steps of the build plan are complete: repo scaffold, deterministic seeded
 RNG, level generator, gravity/physics model with flux field, sustained-input flip
 charge (Inertia), loot physics, enemy patrol/chase/damage, flux-coupled combat
 and scoring, run loop with floor progression and CLI, autopilot bot, the Canvas
 renderer (camera, tilemap, entities, gravity-flip screen roll animation, HUD with
 Inertia charge meter and live Flux readout), the plugin API boundary (typed
-session interface, event emitter, JSON serialization), and the balance sweep
+session interface, event emitter, JSON serialization), the balance sweep
 (`npm run balance` runs 10 seeds headlessly, tunes survivability constants, and
 writes `balance-report.json` with balance gates: no unwinnable seeds, a bot win
-rate in the challenging 30-70% band, and median flips-per-run above 1).
+rate in the challenging 30-70% band, and median flips-per-run above 1), final QA
+(full suite green, `tsc --noEmit` and `npm run lint` clean, no scratch files),
+this README, balance tightening so the bot's win rate lands in the challenging
+30-60% band, typed `SnapshotValidationError` on malformed save/restore input, and
+a dev script that opens the browser automatically (`vite --open`).
 
 ## Run it locally
 
@@ -97,7 +101,7 @@ future plugin) supplies its own input mapping and rendering surface.
 ## Tests
 
 ```bash
-npm test                          # everything (150 tests, 13 files)
+npm test                          # everything (160 tests, 14 files)
 npm run test -- core              # scaffold smoke test
 npm run test -- generator         # RNG + level generator determinism
 npm run test -- physics           # gravity vector, flux field, fixed-dt step
@@ -110,6 +114,7 @@ npm run test -- bot               # autopilot bot (3/5 seeds reach exit)
 npm run test -- render-smoke      # Canvas renderer jsdom smoke test
 npm run test -- shell-smoke       # browser shell jsdom smoke test
 npm run test -- plugin-api        # plugin API boundary (DOM-free verification)
+npm run test -- validate          # snapshot input validation (typed errors)
 npm run test -- balance           # balance CLI helpers and gate logic
 ```
 

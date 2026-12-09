@@ -91,3 +91,10 @@ Verification: `npm run test -- enemies` -> 18/18 pass. Full suite `npm test` -> 
 ## Step 24 — dev script opens browser (done)
 - Changed package.json dev script from `vite` to `vite --open` so `npm run dev` actually opens the browser at http://localhost:5173, matching the README's documented behavior (README line 24 already said "opens the game shell", so no doc change needed).
 - Verified: package.json parses and scripts.dev === "vite --open"; `npx vite --help` confirms the --open flag exists in the installed Vite version.
+- 2026-12-09 17:39 Step 24 done: Step 24 complete: changed the dev script in package.json from `vite` to `vite --open` so `npm run dev` opens the browser as the README documents (README already stated "opens the game shell at http://localhost:5173", so no doc correction was needed). Verified package.json parses with scripts.dev === "vite --open" and that the installed Vite supports the --open flag (`npx vite --help`). Marked plan step 24 done, appended SENTRY-LOG.md, and committed (31eb7c6).
+
+## Step 25 — bookkeeping cleanup (done)
+- README Status now says all 25 steps are complete and summarizes steps 20-24 (final QA, README, balance tightening to 30-60% bot win rate, typed SnapshotValidationError, `vite --open` dev script).
+- README test section updated: 160 tests / 14 files, added `npm run test -- validate` line.
+- SENTRY-PLAN.md: step 12 marked [x] (bot was implemented and verified in steps 13-15), step 25 marked [x].
+- Verified: full suite 160/160 pass; `test -s README.md && grep -qi plugin README.md` passes.
