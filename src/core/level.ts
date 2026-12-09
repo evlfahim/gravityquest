@@ -8,11 +8,12 @@
  * Solvability: rooms are placed left-to-right in bands and connected by
  * L-shaped corridors (horizontal leg at the source room's center row, then a
  * vertical leg at the destination room's center column). The vertical leg is
- * carved as a full-height shaft (floor + ceiling rows on both sides), so the
- * player can always walk the shaft in either gravity direction and reach the
- * next room from any row. The exit portal sits on the last room's floor, and
- * the spawn on the first room's floor, so every generated floor is solvable
- * by walking + gravity flips alone.
+ * carved as a full-height shaft: the shaft column is empty for every row,
+ * while the surrounding rock stays solid, so the player can walk the shaft in
+ * either gravity direction (standing on the shaft floor or ceiling at any
+ * height) and reach the next room from any row. The exit portal sits on the
+ * last room's floor, and the spawn on the first room's floor, so every
+ * generated floor is solvable by walking + gravity flips alone.
  */
 
 import { createRng, type Rng } from './rng';
@@ -113,8 +114,6 @@ function connectRooms(grid: Uint8Array, width: number, height: number, a: Room, 
   const carveShaft = (x: number): void => {
     for (let y = 1; y < height - 1; y += 1) {
       grid[idx(x, y, width)] = Tile.Empty;
-      grid[idx(x - 1, y, width)] = Tile.Floor;
-      grid[idx(x + 1, y, width)] = Tile.Ceiling;
     }
   };
 
