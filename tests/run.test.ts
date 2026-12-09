@@ -12,6 +12,7 @@ import {
   MAX_FLOORS,
   EXIT_RADIUS,
   PLAYER_MAX_HP,
+  CONTACT_DAMAGE,
 } from '../src/core/index';
 
 describe('run loop: floor progression', () => {
@@ -116,7 +117,7 @@ describe('run loop: death', () => {
 
   it('death through enemy contact ends the run', () => {
     const run = createRun(11);
-    run.health.hp = 10; // one contact hit finishes the player
+    run.health.hp = CONTACT_DAMAGE; // one contact hit finishes the player
     const enemy = run.enemies.enemies[0];
     enemy.x = run.physics.player.x;
     enemy.y = run.physics.player.y;
