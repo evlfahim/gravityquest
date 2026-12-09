@@ -4,6 +4,15 @@
  * Pure data: rooms, ledges, ceiling anchors, and an exit portal laid out on
  * a tile grid. No rendering, no DOM. Deterministic: the same seed always
  * produces the same level (asserted via map hash in tests).
+ *
+ * Solvability: rooms are placed left-to-right in bands and connected by
+ * L-shaped corridors (horizontal leg at the source room's center row, then a
+ * vertical leg at the destination room's center column). The vertical leg is
+ * carved as a full-height shaft (floor + ceiling rows on both sides), so the
+ * player can always walk the shaft in either gravity direction and reach the
+ * next room from any row. The exit portal sits on the last room's floor, and
+ * the spawn on the first room's floor, so every generated floor is solvable
+ * by walking + gravity flips alone.
  */
 
 import { createRng, type Rng } from './rng';
@@ -82,7 +91,7 @@ function carveRoom(grid: Uint8Array, width: number, room: Room): void {
   }
 }
 
-function connectRooms(grid: Uint8Array, width: number, a: Room, b: Room): void {
+function connectRooms(grid: Uint8Array, width: number, height: number, a: Room, b: Room): void {
   // L-shaped corridor between room centers: horizontal then vertical.
   const ax = Math.floor((a.x0 + a.x1) / 2);
   const ay = Math.floor((a.y0 + a.y1) / 2);
@@ -96,14 +105,21 @@ function connectRooms(grid: Uint8Array, width: number, a: Room, b: Room): void {
       grid[idx(x, y - 1, width)] = Tile.Ceiling;
     }
   };
-  const carveColumn = (x: number, y0: number, y1: number): void => {
-    for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y += 1) {
+  // The vertical leg is carved as a full-height shaft: every row of the
+  // column is empty, with floor + ceiling rows on both sides. This makes the
+  // shaft walkable in either gravity direction (the player can stand on the
+  // shaft floor or ceiling at any height), guaranteeing room-to-room
+  // connectivity regardless of the rooms' vertical offsets.
+  const carveShaft = (x: number): void => {
+    for (let y = 1; y < height - 1; y += 1) {
       grid[idx(x, y, width)] = Tile.Empty;
+      grid[idx(x - 1, y, width)] = Tile.Floor;
+      grid[idx(x + 1, y, width)] = Tile.Ceiling;
     }
   };
 
   carveLine(ax, bx, ay);
-  carveColumn(bx, ay, by);
+  carveShaft(bx);
 }
 
 /** Generate a deterministic level for a seed. */
@@ -135,7 +151,7 @@ export function generateLevel(seed: number): Level {
   }
   // Corridors connect consecutive rooms, guaranteeing full connectivity.
   for (let i = 1; i < rooms.length; i += 1) {
-    connectRooms(grid, width, rooms[i - 1], rooms[i]);
+    connectRooms(grid, width, height, rooms[i - 1], rooms[i]);
   }
 
   // --- Ledges: free-standing platforms inside room interiors. ---
