@@ -93,32 +93,76 @@ function carveRoom(grid: Uint8Array, width: number, room: Room): void {
 }
 
 function connectRooms(grid: Uint8Array, width: number, height: number, a: Room, b: Room): void {
-  // L-shaped corridor between room centers: horizontal then vertical.
+  // Connect room A to room B with a walkable tunnel + shaft + doorways.
+  //
+  // The tunnel runs horizontally at room A's FLOOR row (the row the player
+  // already stands on) from room A's interior through the GAP between the two
+  // rooms to the shaft column. Using the floor row — not the center row — means
+  // there is no ceiling row blocking the player from walking into the tunnel.
+  // A vertical shaft at the gap column links the tunnel row to room B's floor
+  // row, and doorways open the shaft into both rooms' interiors. The shaft
+  // carries its own floor + ceiling walls so the player can walk it in either
+  // gravity direction, guaranteeing room-to-room connectivity regardless of the
+  // rooms' vertical offsets.
+  const ay = a.y1; // room A's floor row (player stands here under gravity +1)
+  const by = b.y1; // room B's floor row
   const ax = Math.floor((a.x0 + a.x1) / 2);
-  const ay = Math.floor((a.y0 + a.y1) / 2);
-  const bx = Math.floor((b.x0 + b.x1) / 2);
-  const by = Math.floor((b.y0 + b.y1) / 2);
 
-  const carveLine = (x0: number, x1: number, y: number): void => {
-    for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x += 1) {
-      grid[idx(x, y, width)] = Tile.Empty;
-      grid[idx(x, y + 1, width)] = Tile.Floor;
-      grid[idx(x, y - 1, width)] = Tile.Ceiling;
-    }
-  };
-  // The vertical leg is carved as a full-height shaft: every row of the
-  // column is empty, with floor + ceiling rows on both sides. This makes the
-  // shaft walkable in either gravity direction (the player can stand on the
-  // shaft floor or ceiling at any height), guaranteeing room-to-room
-  // connectivity regardless of the rooms' vertical offsets.
-  const carveShaft = (x: number): void => {
-    for (let y = 1; y < height - 1; y += 1) {
-      grid[idx(x, y, width)] = Tile.Empty;
-    }
+  const set = (x: number, y: number, t: Tile): void => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    grid[idx(x, y, width)] = t;
   };
 
-  carveLine(ax, bx, ay);
-  carveShaft(bx);
+  // Gap column between the two rooms: the shaft lives here, in the solid rock
+  // separating them, so it never cuts through a room interior.
+  const gapX = a.x1 < b.x0 ? a.x1 + 1 : b.x1 + 1;
+  // Room A is to the left of the gap when a.x1 < b.x0; otherwise to the right.
+  const aOnLeft = a.x1 < b.x0;
+
+  const sy0 = Math.min(ay, by);
+  const sy1 = Math.max(ay, by);
+
+  // 1. Shaft side walls FIRST (so the tunnel can be carved through them at the
+  //    junction without being sealed shut afterward).
+  for (let y = sy0; y <= sy1; y += 1) {
+    set(gapX - 1, y, Tile.Wall); // left wall of the shaft
+    set(gapX + 1, y, Tile.Wall); // right wall of the shaft
+  }
+
+  // 2. Horizontal tunnel at room A's floor row, from room A's interior through
+  //    the gap to the shaft column. Carved AFTER the shaft walls so the tunnel's
+  //    floor overwrites the shaft wall at the junction, keeping the tunnel open.
+  //    The tunnel starts INSIDE room A (at its center column) so it connects to
+  //    the interior. Only a floor row is laid (no ceiling), so the player can
+  //    walk into the tunnel from the room without a ceiling blocking the way.
+  const tx0 = Math.min(ax, gapX);
+  const tx1 = Math.max(ax, gapX);
+  for (let x = tx0; x <= tx1; x += 1) {
+    set(x, ay, Tile.Empty);
+    set(x, ay + 1, Tile.Floor);
+  }
+  // Open room A's side wall at the tunnel row so the interior connects to the
+  // tunnel (the wall at a.x1+1 or a.x1-1 would otherwise block the tunnel).
+  if (aOnLeft) {
+    set(a.x1 + 1, ay, Tile.Empty);
+  } else {
+    set(a.x1 - 1, ay, Tile.Empty);
+  }
+
+  // 3. Clear the shaft column AFTER the tunnel so the tunnel can't block it. The
+  //    shaft is a clean 1-wide corridor with solid walls on both sides.
+  for (let y = sy0; y <= sy1; y += 1) {
+    set(gapX, y, Tile.Empty);
+  }
+  // Shaft floor + ceiling so it is walkable in either gravity direction.
+  set(gapX, sy1 + 1, Tile.Floor);
+  set(gapX, sy0 - 1, Tile.Ceiling);
+
+  // 4. Doorways: open BOTH side walls of the shaft at room B's floor row so the
+  //    player can step from the shaft into room B's interior from either side.
+  const doorY = by;
+  set(gapX - 1, doorY, Tile.Empty);
+  set(gapX + 1, doorY, Tile.Empty);
 }
 
 /** Generate a deterministic level for a seed. */
@@ -134,13 +178,21 @@ export function generateLevel(seed: number): Level {
   const grid = new Uint8Array(width * height).fill(Tile.Wall);
 
   // --- Rooms: non-overlapping, placed left-to-right with jitter. ---
+  // Each room is clamped to its own band so rooms never overlap in x. This
+  // guarantees the gap between consecutive rooms is at least one column of solid
+  // rock, so corridors can be carved through the gap without cutting through a
+  // room interior.
   const rooms: Room[] = [];
   const bandW = Math.floor((width - 2 * WALL) / ROOM_COUNT);
   for (let i = 0; i < ROOM_COUNT; i += 1) {
-    const w = rng.nextInt(MIN_ROOM_W, MAX_ROOM_W);
-    const h = rng.nextInt(MIN_ROOM_H, MAX_ROOM_H);
     const bandX0 = WALL + i * bandW;
-    const x0 = Math.min(bandX0 + rng.nextInt(0, Math.max(0, bandW - w)), width - WALL - w);
+    const bandX1 = bandX0 + bandW - 1; // inclusive last column of this band
+    // Room width fits inside the band (at least 1 column of gap can remain).
+    const w = rng.nextInt(MIN_ROOM_W, Math.min(MAX_ROOM_W, bandW));
+    const h = rng.nextInt(MIN_ROOM_H, MAX_ROOM_H);
+    // Jitter within the band, clamped so the room stays inside [bandX0, bandX1].
+    const maxX0 = bandX1 - w + 1;
+    const x0 = bandX0 + rng.nextInt(0, Math.max(0, maxX0 - bandX0));
     const y0 = rng.nextInt(WALL + 2, height - WALL - h - 2);
     rooms.push({ id: i, x0, y0, x1: x0 + w - 1, y1: y0 + h - 1 });
   }
