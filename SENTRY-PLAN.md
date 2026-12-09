@@ -31,7 +31,7 @@ Core logic lives in src/core with zero DOM, canvas, or window references and exp
 
 ## Steps
 - [x] 1. Scaffold the repo: TypeScript strict tsconfig, Vite, Vitest, npm scripts (test, build, dev, sim, balance), src/core + src/render + src/cli folders, and one trivial passing test; verify with `npm test`.
-- [ ] 2. Implement the deterministic seeded RNG and the level generator (rooms, ledges, ceiling anchors, exit portal) as pure data with no rendering; verify with `npm run test -- generator` asserting identical map hashes for the same seed across 5 seeds.
+- [x] 2. Implement the deterministic seeded RNG and the level generator (rooms, ledges, ceiling anchors, exit portal) as pure data with no rendering; verify with `npm run test -- generator` asserting identical map hashes for the same seed across 5 seeds.
 - [ ] 3. Implement the gravity vector model and fixed-dt physics step, including the per-cell Gravity Flux numeric field and its decay; verify with `npm run test -- physics` asserting |flux| inside the player's active zone exceeds a meaningful threshold immediately after a committed flip.
 - [ ] 4. Implement the sustained-input flip charge (Inertia): holding accumulates, a single tap produces no flip, committing spends charge, charge refills from movement/loot/hits; verify with `npm run test -- flip` asserting across 8 seeds that isolated taps never change gravity.
 - [ ] 5. Implement loot physics: items inherit the current gravity vector, fall upward after a flip, settle on the opposite surface, and are collectible only from their resting side; verify with `npm run test -- loot` asserting resting side flips with the gravity sign.
