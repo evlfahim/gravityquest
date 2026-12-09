@@ -6,11 +6,38 @@
     <title>GravityQuest</title>
     <style>
       html, body { margin: 0; height: 100%; background: #0b0b12; color: #e6e6f0; font-family: monospace; }
-      #game { display: block; margin: 0 auto; }
+      #app { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px; }
+      #topbar { display: flex; gap: 8px; align-items: center; width: 640px; }
+      #seed-display { font-weight: bold; }
+      #seed-input { width: 90px; background: #1a1a2e; color: #e6e6f0; border: 1px solid #3d3d52; font-family: monospace; }
+      button { background: #1a1a2e; color: #e6e6f0; border: 1px solid #3d3d52; font-family: monospace; cursor: pointer; padding: 2px 8px; }
+      button:hover { background: #2a2a3a; }
+      #game { display: block; background: #0b0b12; touch-action: none; }
+      #flip-panel { width: 640px; }
+      #flip-panel h3 { margin: 4px 0; font-size: 12px; color: #8888aa; }
+      #flip-log { height: 90px; overflow-y: auto; background: #12121c; border: 1px solid #2a2a3a; padding: 4px; font-size: 11px; }
+      .flip-row { color: #44ddff; }
+      #help { width: 640px; font-size: 11px; color: #8888aa; }
     </style>
   </head>
   <body>
-    <canvas id="game" width="640" height="360"></canvas>
+    <div id="app">
+      <div id="topbar">
+        <span id="seed-display">SEED —</span>
+        <input id="seed-input" type="text" inputmode="numeric" placeholder="seed" />
+        <button id="restart-btn" type="button">Restart (R)</button>
+        <button id="pause-btn" type="button">Pause (P)</button>
+      </div>
+      <canvas id="game" width="640" height="360"></canvas>
+      <div id="flip-panel">
+        <h3>FLIP HISTORY</h3>
+        <div id="flip-log"></div>
+      </div>
+      <div id="help">
+        Move: ←/→ or A/D · Flip: hold SPACE or F (tap never flips — hold to charge Inertia, release to commit) ·
+        Pause: P/Esc · Restart: R · Pointer: press &amp; hold the canvas to charge a flip
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

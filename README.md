@@ -37,12 +37,18 @@ npm run balance                            # balance sweep
   floor, HP). Exports `createRendererState`, `renderFrame`, `updateCamera`.
 - `src/cli` — headless entry points: `sim.ts` (run summary) and `balance.ts`
   (seed sweep writing `balance-report.json`).
-- `src/main.ts` + `index.html` — thin browser shell adapter over the core API.
+- `src/shell` — browser shell adapter over the core API: keyboard/pointer
+  input mapping, fixed-timestep loop, pause/resume, restart (with seed input),
+  seed display, and a flip-history replay panel. Created via
+  `createShell(options)` so it can be driven headlessly in jsdom tests.
+- `src/main.ts` + `index.html` — thin bootstrap that wires the shell to the
+  page chrome. Controls: ←/→ or A/D move, hold SPACE/F (or press-and-hold the
+  canvas) to charge Inertia and release to flip, P/Esc pause, R restart.
 
 ## Tests
 
 ```bash
-npm test                          # everything (109 tests, 10 files)
+npm test                          # everything (118 tests, 11 files)
 npm run test -- core              # scaffold smoke test
 npm run test -- generator         # RNG + level generator determinism
 npm run test -- physics           # gravity vector, flux field, fixed-dt step
@@ -53,4 +59,18 @@ npm run test -- combat            # flux-coupled damage and scoring
 npm run test -- run               # run loop, floor progression, CLI
 npm run test -- bot               # autopilot bot (3/5 seeds reach exit)
 npm run test -- render-smoke      # Canvas renderer jsdom smoke test
+npm run test -- shell-smoke       # browser shell jsdom smoke test
 ```
+
+## Becoming a plugin (gravityquest-core)
+
+`src/core` has zero DOM, canvas, or window references and exposes a stable
+public API (`createRun`, `applyInput`, `stepRun`, `summarizeRun`, the bot, and
+the flux/inertia constants). To wrap GravityQuest as a plugin:
+
+1. Publish `src/core` as a package (`gravityquest-core`) with typed
+   declarations (`tsc --emitDeclarationOnly`).
+2. Any host — VS Code panel, Obsidian pane, browser extension, chat bot,
+   terminal TUI — supplies its own input mapping (calling `applyInput`) and
+   rendering surface (reading the run state), and can drive runs headlessly in
+   Node for server-side or CI use, exactly like `src/shell` and `src/cli` do.
