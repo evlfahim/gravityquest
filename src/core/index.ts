@@ -9,10 +9,21 @@ import { generateLevel, hashLevel, type Level } from './level';
 import {
   createPhysicsState,
   stepPhysics,
+  commitFlip,
+  MOVE_SPEED,
   type PhysicsState,
 } from './physics';
+import {
+  createInertiaState,
+  holdFlip,
+  releaseFlip,
+  addMoveCharge,
+  addHitCharge,
+  addLootCharge,
+  type InertiaState,
+} from './flip';
 
-export const CORE_VERSION = '0.1.0';
+export const CORE_VERSION = '0.2.0';
 
 export { createRng } from './rng';
 export type { Rng } from './rng';
@@ -36,6 +47,29 @@ export {
   stepPhysics,
 } from './physics';
 export type { GravitySign, PlayerBody, FluxField, PhysicsState } from './physics';
+export {
+  INERTIA_MAX,
+  INERTIA_CHARGE_RATE,
+  INERTIA_MIN_HOLD_MS,
+  INERTIA_FLIP_COST,
+  INERTIA_MOVE_REGEN,
+  INERTIA_HIT_REGEN,
+  INERTIA_LOOT_REGEN,
+  createInertiaState,
+  holdFlip,
+  releaseFlip,
+  addMoveCharge,
+  addHitCharge,
+  addLootCharge,
+} from './flip';
+export type { InertiaState } from './flip';
+
+/** Input actions the shell (or bot) can send to the core. */
+export type InputAction =
+  | 'flip' // sustained hold: heldMs > 0 accumulates charge, 0 releases
+  | 'moveLeft'
+  | 'moveRight'
+  | 'moveStop';
 
 /** Minimal run state; expanded by later steps (loot, enemies, scoring). */
 export interface RunState {
@@ -43,6 +77,9 @@ export interface RunState {
   tick: number;
   level: Level;
   physics: PhysicsState;
+  inertia: InertiaState;
+  /** Horizontal intent: -1, 0, or 1 (set by move input, applied each tick). */
+  moveDir: -1 | 0 | 1;
 }
 
 /** Create a fresh run for a deterministic seed. */
@@ -51,16 +88,69 @@ export function createRun(seed: number): RunState {
     throw new TypeError('seed must be an integer');
   }
   const level = generateLevel(seed);
-  return { seed, tick: 0, level, physics: createPhysicsState(level) };
+  return {
+    seed,
+    tick: 0,
+    level,
+    physics: createPhysicsState(level),
+    inertia: createInertiaState(),
+    moveDir: 0,
+  };
+}
+
+/**
+ * Feed one input to the run. `heldMs` is the sustained hold duration for the
+ * 'flip' action: any value > 0 accumulates Inertia charge, and 0 releases the
+ * key (committing a flip only if the hold was long enough and charged).
+ */
+export function applyInput(run: RunState, action: InputAction, heldMs = 0): void {
+  switch (action) {
+    case 'flip':
+      if (heldMs > 0) {
+        holdFlip(run.inertia, heldMs);
+      } else {
+        if (releaseFlip(run.inertia)) {
+          commitFlip(run.physics, run.tick);
+        }
+      }
+      break;
+    case 'moveLeft':
+      run.moveDir = -1;
+      break;
+    case 'moveRight':
+      run.moveDir = 1;
+      break;
+    case 'moveStop':
+      run.moveDir = 0;
+      break;
+  }
 }
 
 /**
  * Advance the run by one fixed timestep. Deterministic: the same sequence of
- * createRun/step calls always produces the same state.
+ * createRun/applyInput/step calls always produces the same state. Movement
+ * refills Inertia charge proportional to tiles traveled.
  */
 export function stepRun(run: RunState): void {
-  stepPhysics(run.level, run.physics);
+  const { physics, inertia, level } = run;
+  physics.player.vx = run.moveDir * MOVE_SPEED;
+  const oldX = physics.player.x;
+  stepPhysics(level, physics);
+  const moved = Math.abs(physics.player.x - oldX);
+  if (moved > 0) {
+    addMoveCharge(inertia, moved);
+  }
   run.tick += 1;
+}
+
+/** Refill charge after the player takes a hit (step 7 wires damage in). */
+export function onPlayerHit(run: RunState): void {
+  addHitCharge(run.inertia);
+}
+
+/** Refill charge after the player loots an item (step 5 wires loot in). */
+export function onLootPicked(run: RunState): void {
+  addLootCharge(run.inertia);
 }
 
 /** Stable string hash of a run's level, for determinism checks. */
