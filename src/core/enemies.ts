@@ -1,0 +1,185 @@
+/**
+ * GravityQuest enemies: surface-bound agents.
+ *
+ * Enemies are bound to the surface OPPOSITE the run's gravity vector: under
+ * gravity +1 (pulling down) they walk the ceiling; after a committed flip to
+ * gravity -1 they fall DOWNWARD and walk the floor. Their effective gravity
+ * is the inverse of the run's, so a flip relocates the entire threat board —
+ * predators can drop onto the player's head or be stranded far away.
+ *
+ * Each enemy records the gravity sign of the surface it stands on
+ * (`groundedSide`), which always equals the inverse of the run's gravity sign
+ * once the enemy has settled.
+ *
+ * States:
+ *  - 'patrol': walk back and forth inside the enemy's home room bounds.
+ *  - 'chase':  the player is within CHASE_RADIUS and the enemy is grounded;
+ *              the enemy walks horizontally toward the player.
+ *
+ * Pure data, zero DOM. Deterministic: spawning uses the seeded RNG and the
+ * step is a fixed-dt integration identical to the player/loot physics.
+ */
+
+import type { Level } from './level';
+import {
+  FIXED_DT,
+  GRAVITY_ACCEL,
+  isSolid,
+  type GravitySign,
+  type PhysicsState,
+} from './physics';
+import type { Rng } from './rng';
+
+/** Enemy behavior state. */
+export type EnemyMode = 'patrol' | 'chase';
+
+/** A single enemy: point mass in tile coordinates, surface-bound. */
+export interface Enemy {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** True when resting against the surface the enemy's effective gravity pulls to. */
+  grounded: boolean;
+  /**
+   * Gravity sign of the surface this enemy stands on: always the inverse of
+   * the run's gravity sign once settled (+1 gravity -> enemies stand on the
+   * ceiling -> groundedSide -1).
+   */
+  groundedSide: GravitySign | null;
+  /** Current behavior state. */
+  mode: EnemyMode;
+  /** Horizontal patrol direction while patrolling. */
+  patrolDir: -1 | 1;
+  /** Patrol bounds (inclusive tile x range of the enemy's home room). */
+  patrolMin: number;
+  patrolMax: number;
+}
+
+/** All enemies in a run. */
+export interface EnemyState {
+  enemies: Enemy[];
+}
+
+/** Patrol walking speed in tiles per second. */
+export const PATROL_SPEED = 3;
+
+/** Chase walking speed in tiles per second. */
+export const CHASE_SPEED = 5;
+
+/** Distance (in tiles) within which a grounded enemy chases the player. */
+export const CHASE_RADIUS = 7;
+
+/** True when a point in tile coordinates sits inside a solid tile. */
+function solidAtPoint(level: Level, x: number, y: number): boolean {
+  return isSolid(level, Math.floor(x), Math.floor(y));
+}
+
+/**
+ * Spawn enemies deterministically for a level: one enemy per ceiling anchor,
+ * placed just below the anchor inside its home room. Patrol bounds are the
+ * room's x range. Uses the provided seeded RNG so the same seed always
+ * produces the same enemies.
+ */
+export function createEnemyState(level: Level, rng: Rng): EnemyState {
+  const enemies: Enemy[] = [];
+  let nextId = 1;
+  for (const room of level.rooms) {
+    const anchors = level.ceilingAnchors.filter(
+      (a) => a.y === room.y0 - 1 && a.x >= room.x0 && a.x <= room.x1,
+    );
+    for (const anchor of anchors) {
+      // Spawn just below the ceiling anchor; nudge down if a ledge blocks it.
+      let y = anchor.y + 1.5;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        if (!solidAtPoint(level, anchor.x + 0.5, y)) break;
+        y += 1;
+      }
+      enemies.push({
+        id: nextId++,
+        x: anchor.x + 0.5,
+        y,
+        vx: 0,
+        vy: 0,
+        grounded: false,
+        groundedSide: null,
+        mode: 'patrol',
+        patrolDir: rng.chance(0.5) ? 1 : -1,
+        patrolMin: room.x0,
+        patrolMax: room.x1,
+      });
+    }
+  }
+  return { enemies };
+}
+
+/**
+ * Advance all enemies by one fixed timestep. Each enemy's effective gravity
+ * is the INVERSE of the run's gravity vector, so enemies always fall toward
+ * the surface opposite gravity and settle standing on it. Grounded enemies
+ * patrol their room or chase the player when in range.
+ */
+export function stepEnemies(level: Level, physics: PhysicsState, state: EnemyState): void {
+  const { player } = physics;
+  // Effective gravity for enemies: opposite the run's gravity vector.
+  const g = (physics.gravity * -1) as GravitySign;
+
+  for (const enemy of state.enemies) {
+    // Decide behavior: chase when the player is close and the enemy is grounded.
+    const dx = player.x - enemy.x;
+    const dy = player.y - enemy.y;
+    const inRange = dx * dx + dy * dy <= CHASE_RADIUS * CHASE_RADIUS;
+    enemy.mode = enemy.grounded && inRange ? 'chase' : 'patrol';
+
+    // Horizontal intent.
+    if (enemy.mode === 'chase') {
+      enemy.vx = dx === 0 ? 0 : Math.sign(dx) * CHASE_SPEED;
+    } else {
+      enemy.vx = enemy.patrolDir * PATROL_SPEED;
+    }
+
+    // Horizontal move with collision; blocked patrols turn around.
+    const oldX = enemy.x;
+    enemy.x += enemy.vx * FIXED_DT;
+    if (solidAtPoint(level, enemy.x, enemy.y)) {
+      enemy.x = oldX;
+      enemy.vx = 0;
+      if (enemy.mode === 'patrol') {
+        enemy.patrolDir = (enemy.patrolDir * -1) as -1 | 1;
+      }
+    }
+    // Stay inside patrol bounds.
+    if (enemy.x < enemy.patrolMin + 0.5) {
+      enemy.x = enemy.patrolMin + 0.5;
+      if (enemy.mode === 'patrol') enemy.patrolDir = 1;
+    } else if (enemy.x > enemy.patrolMax + 0.5) {
+      enemy.x = enemy.patrolMax + 0.5;
+      if (enemy.mode === 'patrol') enemy.patrolDir = -1;
+    }
+
+    // Vertical move under the enemy's effective (inverse) gravity.
+    enemy.vy += GRAVITY_ACCEL * g * FIXED_DT;
+    enemy.y += enemy.vy * FIXED_DT;
+    let collided = false;
+    if (solidAtPoint(level, enemy.x, enemy.y)) {
+      collided = true;
+      if (enemy.vy > 0) {
+        // Landed on the top edge of the solid cell below.
+        enemy.y = Math.floor(enemy.y) - 1e-4;
+      } else {
+        // Pressed against the bottom edge of the solid cell above.
+        enemy.y = Math.floor(enemy.y) + 1 + 1e-4;
+      }
+      enemy.vy = 0;
+    }
+
+    // Grounded means the enemy came to rest against the surface its effective
+    // gravity pulls to (collision-based, so free-standing ledges count too).
+    // The gravity sign of that surface is the inverse of the run's gravity.
+    enemy.grounded = collided;
+    // groundedSide always records the surface the enemy stands on: the
+    // inverse of the run's gravity sign.
+    enemy.groundedSide = g;
+  }
+}

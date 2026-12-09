@@ -29,6 +29,11 @@ import {
   tryCollectLoot,
   type LootState,
 } from './loot';
+import {
+  createEnemyState,
+  stepEnemies,
+  type EnemyState,
+} from './enemies';
 
 export const CORE_VERSION = '0.2.0';
 
@@ -77,6 +82,14 @@ export {
   tryCollectLoot,
 } from './loot';
 export type { LootState, LootItem, LootKind } from './loot';
+export {
+  PATROL_SPEED,
+  CHASE_SPEED,
+  CHASE_RADIUS,
+  createEnemyState,
+  stepEnemies,
+} from './enemies';
+export type { EnemyState, Enemy, EnemyMode } from './enemies';
 
 /** Input actions the shell (or bot) can send to the core. */
 export type InputAction =
@@ -96,6 +109,8 @@ export interface RunState {
   moveDir: -1 | 0 | 1;
   /** Loot items in the level, inheriting the gravity vector. */
   loot: LootState;
+  /** Surface-bound enemies standing on the face opposite gravity. */
+  enemies: EnemyState;
 }
 
 /** Create a fresh run for a deterministic seed. */
@@ -112,6 +127,7 @@ export function createRun(seed: number): RunState {
     inertia: createInertiaState(),
     moveDir: 0,
     loot: createLootState(level, createRng(seed ^ 0x10019)),
+    enemies: createEnemyState(level, createRng(seed ^ 0x5eed5)),
   };
 }
 
@@ -154,6 +170,7 @@ export function stepRun(run: RunState): void {
   const oldX = physics.player.x;
   stepPhysics(level, physics);
   stepLoot(level, physics, run.loot);
+  stepEnemies(level, physics, run.enemies);
   const moved = Math.abs(physics.player.x - oldX);
   if (moved > 0) {
     addMoveCharge(inertia, moved);
