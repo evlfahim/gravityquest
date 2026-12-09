@@ -30,7 +30,48 @@ npm run balance                            # balance sweep (writes balance-repor
 npm run balance -- --seeds 20 --ticks 8000 # custom sweep size / tick budget
 ```
 
+## Controls and the hold-to-flip rule
+
+| Input | Action |
+| --- | --- |
+| ← / → or A / D | Move |
+| Hold SPACE or F (or press-and-hold the canvas) | Charge Inertia |
+| Release SPACE / F | Commit a gravity flip (only if enough charge is banked) |
+| P or Esc | Pause / resume |
+| R | Restart (with optional seed input) |
+
+**The hold-to-flip rule:** gravity is never flipped by a tap. Holding the flip
+key accumulates Inertia charge; a single isolated tap produces no flip at all.
+Committing a flip spends charge, and charge refills only by moving, looting, or
+surviving a hit — so flipping is a resource decision, not a spammable button.
+This is enforced in `src/core/flip.ts` and verified across 8 seeds in
+`tests/flip.test.ts`.
+
 ## Architecture
+
+```
+            ┌─────────────────────────────────────────────┐
+            │  src/core  (pure simulation, zero DOM)      │
+            │  createRun · applyInput · stepRun · bot     │
+            │  createSession · events · serialize         │
+            └────────▲───────────────────────▲────────────┘
+                     │ input(action, heldMs) │ getState() / events
+            ┌────────┴────────┐     ┌────────┴────────────┐
+            │  src/shell      │     │  src/render         │
+            │  keyboard/      │     │  Canvas 2D: camera, │
+            │  pointer, pause,│────▶│  tilemap, entities, │
+            │  restart, HUD   │     │  flip roll, HUD     │
+            └────────▲────────┘     └─────────────────────┘
+                     │
+            ┌────────┴────────┐     ┌─────────────────────┐
+            │  src/main.ts +  │     │  src/cli            │
+            │  index.html     │     │  sim · balance      │
+            │  (browser boot) │     │  (headless Node)    │
+            └─────────────────┘     └─────────────────────┘
+```
+
+The core never touches the DOM; every host (browser shell, CLI, bot, or a
+future plugin) supplies its own input mapping and rendering surface.
 
 - `src/core` — pure simulation, zero DOM/canvas/window references. Runs
   identically in Node (tests, CLI, bot) and the browser. Public API:
