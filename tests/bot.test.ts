@@ -4,7 +4,6 @@
 
 import { describe, it, expect } from 'vitest';
 import { runBot } from '../src/core/bot';
-import { createRun, stepRun, applyInput, type RunState } from '../src/core/index';
 
 const SEEDS = [1, 2, 3, 4, 5];
 const TICK_BUDGET = 3000;

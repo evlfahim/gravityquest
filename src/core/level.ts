@@ -114,7 +114,6 @@ function connectRooms(grid: Uint8Array, width: number, height: number, a: Room, 
   // The shaft is the gap column adjacent to room A.
   const gapX = aOnLeft ? a.x1 + 1 : b.x1 + 1;
 
-  const tunnelY = Math.max(ay, by); // lower floor row (higher y = lower on screen)
   const sy0 = Math.min(ay, by);
   const sy1 = Math.max(ay, by);
 

@@ -15,20 +15,17 @@
  */
 
 import type { RunState, InputAction } from './index';
-import { applyInput, stepRun, EXIT_RADIUS } from './index';
+import { createRun, applyInput, stepRun, EXIT_RADIUS } from './index';
 import { isSolid, type GravitySign } from './physics';
-import { INERTIA_FLIP_COST, INERTIA_MIN_HOLD_MS } from './flip';
+import { INERTIA_FLIP_COST } from './flip';
 import type { Level } from './level';
 import type { Enemy } from './enemies';
-
-/** Number of ticks with no position change before re-pathfinding. */
-const STUCK_TICKS = 30;
 
 /** Distance (in tiles) to consider an enemy "near" for avoidance. */
 const ENEMY_AVOID_RADIUS = 5;
 
 /** Minimum charge to bank before committing a flip. */
-const FLIP_CHARGE_RESERVE = INERTIA_FLIP_COST + 10;
+const FLIP_CHARGE_RESERVE = INERTIA_FLIP_COST + 5;
 
 /** A node in the BFS path: tile position + gravity sign. */
 interface BotNode {
@@ -75,7 +72,7 @@ function restY(level: Level, x: number, y: number, gravity: GravitySign): number
  *
  * The BFS explores (x, y, gravity) states. From each state, the bot can:
  *  - Walk left or right (if the adjacent tile is not solid)
- *  - Flip gravity (if the player has enough charge)
+ *  - Flip gravity (always explored — the bot will accumulate charge as needed)
  *
  * Enemy avoidance: tiles near enemies are penalized by skipping them unless
  * no alternative path exists.
@@ -88,7 +85,6 @@ function bfsToExit(
   exitX: number,
   exitY: number,
   enemies: Enemy[],
-  hasCharge: boolean,
 ): BotNode[] | null {
   const width = level.width;
   const height = level.height;
@@ -135,9 +131,15 @@ function bfsToExit(
     head += 1;
 
     // Check if we reached the exit.
+    // The game checks distance from player position to (exit.x + 0.5, exit.y + 0.5)
+    // with radius EXIT_RADIUS. The BFS nodes use integer tile coordinates, and the
+    // player's actual position is approximately at the tile center (x+0.5, y+0.5).
+    // So we check distance from (node.x, node.y) to (exitX, exitY).
+    // Use EXIT_RADIUS - 0.5 to be conservative (account for player not being exactly
+    // at the tile center).
     const dx = node.x - exitX;
     const dy = node.y - exitY;
-    if (dx * dx + dy * dy <= (EXIT_RADIUS + 0.5) * (EXIT_RADIUS + 0.5)) {
+    if (dx * dx + dy * dy <= (EXIT_RADIUS - 0.5) * (EXIT_RADIUS - 0.5)) {
       foundIdx = head - 1;
       break;
     }
@@ -154,12 +156,10 @@ function bfsToExit(
       const ny = restY(level, node.x + 1, node.y, node.gravity);
       neighbors.push({ x: node.x + 1, y: ny, g: node.gravity, action: 'moveRight' });
     }
-    // Flip gravity (only if we have charge)
-    if (hasCharge) {
-      const ng = (node.gravity * -1) as GravitySign;
-      const ny = restY(level, node.x, node.y, ng);
-      neighbors.push({ x: node.x, y: ny, g: ng, action: 'flip' });
-    }
+    // Flip gravity (always explored — bot accumulates charge as needed)
+    const ng = (node.gravity * -1) as GravitySign;
+    const ny = restY(level, node.x, node.y, ng);
+    neighbors.push({ x: node.x, y: ny, g: ng, action: 'flip' });
 
     for (const nb of neighbors) {
       const k = key(nb.x, nb.y, nb.g);
@@ -197,48 +197,44 @@ function bfsToExitNoAvoid(
   startGravity: GravitySign,
   exitX: number,
   exitY: number,
-  hasCharge: boolean,
 ): BotNode[] | null {
-  // Use the same BFS but with an empty enemy list.
-  return bfsToExit(level, startX, startY, startGravity, exitX, exitY, [], hasCharge);
+  return bfsToExit(level, startX, startY, startGravity, exitX, exitY, []);
 }
 
-/** Bot state: tracks position history and path. */
+/** Bot state: tracks position history and charge accumulation. */
 export interface BotState {
-  /** Current path to the exit (sequence of nodes). */
-  path: BotNode[];
-  /** Index of the next action to execute in the path. */
-  pathIdx: number;
   /** Last known player position for stuck detection. */
   lastX: number;
   lastY: number;
   /** Ticks with no position change. */
   stuckCount: number;
+  /** Whether we're in "accumulate charge" mode (holding flip key). */
+  accumulatingCharge: boolean;
+  /** Ticks we've been holding flip for charge accumulation. */
+  chargeHoldTicks: number;
   /** Whether the flip key is currently held. */
   flipHeld: boolean;
-  /** Ticks the flip key has been held. */
-  flipHoldTicks: number;
-  /** Whether we've computed a path this floor. */
-  pathComputed: boolean;
 }
 
 /** Create a fresh bot state. */
 export function createBotState(): BotState {
   return {
-    path: [],
-    pathIdx: 0,
     lastX: -1,
     lastY: -1,
     stuckCount: 0,
+    accumulatingCharge: false,
+    chargeHoldTicks: 0,
     flipHeld: false,
-    flipHoldTicks: 0,
-    pathComputed: false,
   };
 }
 
 /**
  * Compute the next bot action given the current run state.
  * Returns the input to send, or null if the run is finished.
+ *
+ * Strategy: re-pathfind every tick from the current position. Execute only
+ * the first action of the path. This avoids the synchronization bug where
+ * the bot consumes path nodes faster than the player actually moves.
  */
 export function botStep(run: RunState, bot: BotState): BotAction | null {
   if (run.status !== 'running') return null;
@@ -259,69 +255,93 @@ export function botStep(run: RunState, bot: BotState): BotAction | null {
     bot.lastY = py;
   }
 
-  // Re-pathfind if stuck or no path.
-  const needRepath =
-    !bot.pathComputed ||
-    bot.pathIdx >= bot.path.length ||
-    bot.stuckCount >= STUCK_TICKS;
-
-  if (needRepath) {
-    const hasCharge = inertia.charge >= FLIP_CHARGE_RESERVE;
-    let path = bfsToExit(level, px, py, gravity, exitX, exitY, enemies.enemies, hasCharge);
-    if (!path) {
-      // Fallback: try without enemy avoidance.
-      path = bfsToExitNoAvoid(level, px, py, gravity, exitX, exitY, hasCharge);
+  // If we're accumulating charge (holding flip), keep holding until we have enough.
+  if (bot.accumulatingCharge) {
+    bot.chargeHoldTicks += 1;
+    // Hold flip key: accumulates charge at INERTIA_CHARGE_RATE per second.
+    // At 60fps, that's ~2 charge per tick. Need INERTIA_FLIP_COST (40) charge.
+    // So we need ~20 ticks of holding.
+    if (inertia.charge >= FLIP_CHARGE_RESERVE) {
+      // Enough charge: release flip to commit, then re-pathfind.
+      bot.accumulatingCharge = false;
+      bot.chargeHoldTicks = 0;
+      bot.flipHeld = false;
+      // Release the flip key (heldMs=0 commits the flip if hold was long enough).
+      return { action: 'flip', heldMs: 0 };
     }
-    if (!path) {
-      // No path found: just move toward the exit horizontally.
-      bot.path = [];
-      bot.pathIdx = 0;
-      bot.pathComputed = false;
-      bot.stuckCount = 0;
-      // Simple heuristic: move toward exit x.
-      if (px < exitX) {
-        return { action: 'moveRight', heldMs: 0 };
-      } else if (px > exitX) {
-        return { action: 'moveLeft', heldMs: 0 };
-      }
-      return { action: 'moveStop', heldMs: 0 };
-    }
-    bot.path = path;
-    bot.pathIdx = 0;
-    bot.pathComputed = true;
-    bot.stuckCount = 0;
+    // Keep holding flip.
+    bot.flipHeld = true;
+    return { action: 'flip', heldMs: 16 };
   }
 
-  // Execute the next action in the path.
-  if (bot.pathIdx >= bot.path.length) {
-    // Path exhausted: re-pathfind.
-    bot.pathComputed = false;
+  // Re-pathfind from current position every tick.
+  let path = bfsToExit(level, px, py, gravity, exitX, exitY, enemies.enemies);
+  if (!path) {
+    // Fallback: try without enemy avoidance.
+    path = bfsToExitNoAvoid(level, px, py, gravity, exitX, exitY);
+  }
+  if (!path) {
+    // No path found: just move toward the exit horizontally.
+    bot.stuckCount = 0;
+    if (px < exitX) {
+      return { action: 'moveRight', heldMs: 0 };
+    } else if (px > exitX) {
+      return { action: 'moveLeft', heldMs: 0 };
+    }
     return { action: 'moveStop', heldMs: 0 };
   }
 
-  const node = bot.path[bot.pathIdx];
-  bot.pathIdx += 1;
+  // Check if we're actually at the exit (using the same check as the game).
+  // The game checks distance from player position to (exit.x + 0.5, exit.y + 0.5).
+  const actualDx = physics.player.x - (exitX + 0.5);
+  const actualDy = physics.player.y - (exitY + 0.5);
+  const actualDistSq = actualDx * actualDx + actualDy * actualDy;
+  if (actualDistSq <= EXIT_RADIUS * EXIT_RADIUS) {
+    // We're at the exit! The game will detect this on the next stepRun.
+    // Return moveStop to let the game process the exit.
+    return { action: 'moveStop', heldMs: 0 };
+  }
 
-  switch (node.action) {
+  // Execute the first action of the path (skip the 'none' root node).
+  // If the path is just the start node (length 1), the BFS thinks we're at the exit
+  // but we're not (see the actual distance check above). Move toward the exit.
+  let firstAction: BotNode['action'];
+  if (path.length > 1) {
+    firstAction = path[1].action;
+  } else {
+    // Path is just the start node: move toward the exit horizontally.
+    if (px < exitX) {
+      firstAction = 'moveRight';
+    } else if (px > exitX) {
+      firstAction = 'moveLeft';
+    } else {
+      firstAction = 'none';
+    }
+  }
+
+  switch (firstAction) {
     case 'moveLeft':
       return { action: 'moveLeft', heldMs: 0 };
     case 'moveRight':
       return { action: 'moveRight', heldMs: 0 };
     case 'flip':
-      // Charge management: only flip if we have enough charge.
-      // Hold the flip key for enough ticks to accumulate charge.
-      if (inertia.charge < INERTIA_FLIP_COST) {
-        // Not enough charge: hold flip to accumulate.
+      // Check if we have enough charge to flip.
+      if (inertia.charge >= INERTIA_FLIP_COST) {
+        // Have enough charge: hold flip to commit (need INERTIA_MIN_HOLD_MS).
+        // Start holding; the next tick will continue holding and eventually release.
+        bot.accumulatingCharge = true;
+        bot.chargeHoldTicks = 0;
         bot.flipHeld = true;
-        bot.flipHoldTicks = 0;
-        return { action: 'flip', heldMs: 16 }; // ~1 tick at 60fps
+        return { action: 'flip', heldMs: 16 };
       }
-      // Hold flip for enough time to commit (INERTIA_MIN_HOLD_MS).
+      // Not enough charge: enter accumulation mode (hold flip to charge).
+      bot.accumulatingCharge = true;
+      bot.chargeHoldTicks = 0;
       bot.flipHeld = true;
-      bot.flipHoldTicks = 0;
       return { action: 'flip', heldMs: 16 };
     case 'none':
     default:
+      // At the exit or no action needed: stop.
       return { action: 'moveStop', heldMs: 0 };
   }
 }
@@ -331,44 +351,14 @@ export function botStep(run: RunState, bot: BotState): BotAction | null {
  * the bot has finished (or the tick budget is exhausted).
  */
 export function runBot(seed: number, maxTicks: number): RunState {
-  const { createRun } = require('./index') as typeof import('./index');
   const run = createRun(seed);
   const bot = createBotState();
-
-  let flipHoldMs = 0;
-  let flipActive = false;
 
   for (let t = 0; t < maxTicks && run.status === 'running'; t += 1) {
     const action = botStep(run, bot);
     if (!action) break;
 
-    if (action.action === 'flip') {
-      if (!flipActive) {
-        // Start holding flip.
-        flipActive = true;
-        flipHoldMs = 0;
-        applyInput(run, 'flip', 16);
-      } else {
-        // Continue holding.
-        flipHoldMs += 16;
-        applyInput(run, 'flip', 16);
-        // Release after minimum hold time.
-        if (flipHoldMs >= INERTIA_MIN_HOLD_MS) {
-          applyInput(run, 'flip', 0); // release
-          flipActive = false;
-          flipHoldMs = 0;
-        }
-      }
-    } else {
-      // Release flip if it was held.
-      if (flipActive) {
-        applyInput(run, 'flip', 0);
-        flipActive = false;
-        flipHoldMs = 0;
-      }
-      applyInput(run, action.action, 0);
-    }
-
+    applyInput(run, action.action, action.heldMs);
     stepRun(run);
   }
 
