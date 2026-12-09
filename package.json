@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Browser roguelike where flipping gravity is the core verb.",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --open",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",

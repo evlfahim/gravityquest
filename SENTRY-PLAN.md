@@ -53,5 +53,5 @@ Core logic lives in src/core with zero DOM, canvas, or window references and exp
 - [x] 21. Write the README: how to run it locally, controls and the hold-to-flip rule, architecture diagram of core vs shell, the test commands, and a step-by-step section on turning it into a plugin via gravityquest-core; verify with `test -s README.md && grep -qi plugin README.md`.
 - [x] 22. Tighten balance so the autopilot bot's win rate lands in a challenging range (~30-60%) by raising enemy speed/damage and cutting Inertia charge refill rates, then re-run the sweep to confirm the gates still pass meaningfully.
 - [x] 23. Validate input shape in restoreSession/loadState and throw a clear typed error instead of a raw 'Cannot read properties of undefined' TypeError on malformed JSON.
-- [ ] 24. Add --open to the dev script (or correct the README) so the browser actually opens on npm run dev as documented.
+- [x] 24. Add --open to the dev script (or correct the README) so the browser actually opens on npm run dev as documented.
 - [ ] 25. Update README Status to reflect completed steps 20-21 and mark plan step 12 done to remove the bookkeeping inconsistencies.
