@@ -19,6 +19,7 @@ import { type InertiaState } from './flip';
 import { type LootState } from './loot';
 import { type EnemyState, type PlayerHealth } from './enemies';
 import { type ScoreState } from './combat';
+import { validateRunSnapshot, parseRunSnapshot, SnapshotValidationError } from './validate';
 
 /** JSON-safe snapshot of a run (no typed arrays, no functions). */
 export interface RunSnapshot {
@@ -115,6 +116,12 @@ export function getState(run: RunState): RunSnapshot {
  * Float32Array so the simulation runs at full speed.
  */
 export function loadState(snapshot: RunSnapshot): RunState {
+  // Validate the snapshot shape first: malformed input (from JSON.parse of an
+  // untrusted string, a truncated save file, or a wrong-shape object) throws a
+  // clear SnapshotValidationError instead of a raw "Cannot read properties of
+  // undefined" TypeError deep inside the rebuild below.
+  validateRunSnapshot(snapshot);
+
   // Rebuild the level from the snapshot.
   const level: Level = {
     seed: snapshot.level.seed,
@@ -190,6 +197,11 @@ export function serializeRun(run: RunState): string {
  * Throws if the string is not valid JSON or does not match the expected shape.
  */
 export function deserializeRun(json: string): RunState {
-  const snapshot = JSON.parse(json) as RunSnapshot;
+  // Parse + validate in one step: malformed JSON or a wrong-shape snapshot
+  // throws SnapshotValidationError (with the offending field path), never a
+  // raw TypeError.
+  const snapshot = parseRunSnapshot(json) as unknown as RunSnapshot;
   return loadState(snapshot);
 }
+
+export { SnapshotValidationError };

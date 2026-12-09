@@ -26,6 +26,7 @@ import {
 } from './index';
 import { createEmitter, type CoreEvent, type CoreEventType, type CoreListener, type Unsubscribe } from './events';
 import { getState, loadState, serializeRun, type RunSnapshot } from './serialize';
+import { parseRunSnapshot } from './validate';
 
 /** Plugin API version. Bump on any breaking change to the session interface. */
 export const PLUGIN_API_VERSION = '1.0.0';
@@ -249,7 +250,10 @@ export function createSession(seed: number): PluginSession {
  * fresh (the original session's listeners are not transferred).
  */
 export function restoreSession(json: string): PluginSession {
-  const snapshot = JSON.parse(json) as RunSnapshot;
+  // Parse + validate the input: malformed JSON or a wrong-shape snapshot
+  // throws SnapshotValidationError with the offending field path, never a raw
+  // "Cannot read properties of undefined" TypeError.
+  const snapshot = parseRunSnapshot(json) as unknown as RunSnapshot;
   const run = loadState(snapshot);
   const emitter = createEmitter();
   let destroyed = false;
@@ -418,3 +422,5 @@ export {
   type LevelSnapshot,
   type PhysicsSnapshot,
 } from './serialize';
+export { SnapshotValidationError } from './validate';
+export { validateRunSnapshot, parseRunSnapshot } from './validate';

@@ -134,7 +134,9 @@ To wrap GravityQuest as a plugin:
    (`flip`, `lootLanded`, `enemyFlipped`, `damage`, `runEnd`) with
    `on(type, listener)`. The session can be serialized to JSON with
    `serialize()` and restored with `restoreSession(json)` for save/load,
-   network play, or replay.
+   network play, or replay. Malformed or wrong-shape JSON input throws a
+   typed `SnapshotValidationError` (naming the offending field path) instead
+   of a raw TypeError, so hosts can safely restore untrusted save data.
 3. The host supplies its own input mapping (calling `session.input`) and
    rendering surface (reading `session.getState()`), and can drive runs
    headlessly in Node for server-side or CI use, exactly like `src/shell`

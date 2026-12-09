@@ -494,7 +494,9 @@ export {
   loadState,
   serializeRun,
   deserializeRun,
+  SnapshotValidationError,
   type RunSnapshot,
   type LevelSnapshot,
   type PhysicsSnapshot,
 } from './serialize';
+export { validateRunSnapshot, parseRunSnapshot } from './validate';
