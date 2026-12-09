@@ -137,4 +137,12 @@ function main(): void {
   console.log(formatSummary(summary));
 }
 
-main();
+// Only run the CLI when executed directly (e.g. `npm run sim`), not when
+// imported by tests or the autopilot bot.
+const invokedDirectly =
+  typeof process !== 'undefined' &&
+  process.argv[1] !== undefined &&
+  /(^|[\\/])sim\.(ts|js)$/.test(process.argv[1]);
+if (invokedDirectly) {
+  main();
+}
