@@ -161,9 +161,7 @@ export function stepEnemies(level: Level, physics: PhysicsState, state: EnemySta
     // Vertical move under the enemy's effective (inverse) gravity.
     enemy.vy += GRAVITY_ACCEL * g * FIXED_DT;
     enemy.y += enemy.vy * FIXED_DT;
-    let collided = false;
     if (solidAtPoint(level, enemy.x, enemy.y)) {
-      collided = true;
       if (enemy.vy > 0) {
         // Landed on the top edge of the solid cell below.
         enemy.y = Math.floor(enemy.y) - 1e-4;
@@ -174,10 +172,11 @@ export function stepEnemies(level: Level, physics: PhysicsState, state: EnemySta
       enemy.vy = 0;
     }
 
-    // Grounded means the enemy came to rest against the surface its effective
-    // gravity pulls to (collision-based, so free-standing ledges count too).
-    // The gravity sign of that surface is the inverse of the run's gravity.
-    enemy.grounded = collided;
+    // Grounded means the enemy rests against the surface its effective gravity
+    // pulls toward: the tile cell one step in the enemy's gravity direction is
+    // solid (same probe the player uses, so free-standing ledges count too).
+    // This stays true while standing still, unlike a collision-only flag.
+    enemy.grounded = isSolid(level, Math.floor(enemy.x), Math.floor(enemy.y) + g);
     // groundedSide always records the surface the enemy stands on: the
     // inverse of the run's gravity sign.
     enemy.groundedSide = g;
