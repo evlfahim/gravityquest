@@ -27,13 +27,13 @@ export const INERTIA_MIN_HOLD_MS = 150;
 export const INERTIA_FLIP_COST = 40;
 
 /** Charge regained per tile the player moves (grounded or not). */
-export const INERTIA_MOVE_REGEN = 0.6;
+export const INERTIA_MOVE_REGEN = 0.3;
 
 /** Charge regained when the player takes a hit (step 7 wires this up). */
-export const INERTIA_HIT_REGEN = 30;
+export const INERTIA_HIT_REGEN = 15;
 
 /** Charge regained per loot pickup (step 5 wires this up). */
-export const INERTIA_LOOT_REGEN = 20;
+export const INERTIA_LOOT_REGEN = 10;
 
 /** The player's Inertia charge state. */
 export interface InertiaState {

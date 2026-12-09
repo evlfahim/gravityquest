@@ -12,6 +12,7 @@ import {
   DEFAULT_SEED_COUNT,
   DEFAULT_TICK_BUDGET,
   MIN_WIN_RATE,
+  MAX_WIN_RATE,
   MIN_MEDIAN_FLIPS,
   type BalanceReport,
   type SeedResult,
@@ -43,24 +44,30 @@ describe('balance CLI', () => {
   });
 
   it('passes the gates on a healthy report', () => {
-    const report = makeReport(10, 10, 22);
+    const report = makeReport(10, 6, 22);
     expect(() => assertBalanceGates(report)).not.toThrow();
   });
 
   it('fails when a seed never reaches a terminal state', () => {
-    const report = makeReport(10, 10, 22);
+    const report = makeReport(10, 6, 22);
     report.results[3].status = 'running';
     expect(() => assertBalanceGates(report)).toThrow(/unwinnable seeds/);
   });
 
   it('fails when the win rate is too low', () => {
-    const report = makeReport(10, 5, 22);
+    const report = makeReport(10, 2, 22);
     expect(() => assertBalanceGates(report)).toThrow(/win rate/);
     expect(MIN_WIN_RATE).toBeGreaterThan(0);
   });
 
+  it('fails when the win rate is too high (game too easy)', () => {
+    const report = makeReport(10, 10, 22);
+    expect(() => assertBalanceGates(report)).toThrow(/too easy/);
+    expect(MAX_WIN_RATE).toBeLessThan(1);
+  });
+
   it('fails when the median flips-per-run is not above the minimum', () => {
-    const report = makeReport(10, 10, MIN_MEDIAN_FLIPS);
+    const report = makeReport(10, 6, MIN_MEDIAN_FLIPS);
     expect(() => assertBalanceGates(report)).toThrow(/median flips/);
   });
 });

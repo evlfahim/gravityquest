@@ -14,8 +14,8 @@ renderer (camera, tilemap, entities, gravity-flip screen roll animation, HUD wit
 Inertia charge meter and live Flux readout), the plugin API boundary (typed
 session interface, event emitter, JSON serialization), and the balance sweep
 (`npm run balance` runs 10 seeds headlessly, tunes survivability constants, and
-writes `balance-report.json` with balance gates: no unwinnable seeds, median
-flips-per-run above 1).
+writes `balance-report.json` with balance gates: no unwinnable seeds, a bot win
+rate in the challenging 30-70% band, and median flips-per-run above 1).
 
 ## Run it locally
 

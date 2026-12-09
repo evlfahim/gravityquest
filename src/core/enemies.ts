@@ -71,10 +71,10 @@ export interface EnemyState {
 }
 
 /** Patrol walking speed in tiles per second. */
-export const PATROL_SPEED = 3;
+export const PATROL_SPEED = 4.5;
 
 /** Chase walking speed in tiles per second. */
-export const CHASE_SPEED = 3.5;
+export const CHASE_SPEED = 5.5;
 
 /**
  * Manhattan distance (in tiles) within which a grounded enemy chases the
@@ -83,10 +83,10 @@ export const CHASE_SPEED = 3.5;
 export const CHASE_RADIUS = 5;
 
 /** Maximum player hit points at the start of a run. */
-export const PLAYER_MAX_HP = 400;
+export const PLAYER_MAX_HP = 300;
 
 /** Hit points lost per enemy contact (before invulnerability frames). */
-export const CONTACT_DAMAGE = 8;
+export const CONTACT_DAMAGE = 12;
 
 /** Contact radius in tiles: an enemy within this Euclidean distance of the
  * player's point mass deals damage on contact. */

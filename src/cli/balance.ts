@@ -9,7 +9,8 @@
  * writes balance-report.json, and asserts the balance gates:
  *  - every seed reaches a terminal state within the tick budget (no seed is
  *    stuck/unwinnable — the bot completes or dies on every seed)
- *  - the win rate is at least 80% (no seed is unwinnable in practice)
+ *  - the win rate lands in the challenging 30-70% band (the game is neither
+ *    trivially easy nor too punishing)
  *  - the median flips-per-run is above 1 (gravity is actually being used)
  *
  * The tuned constants (charge rate, flux decay, enemy speed, contact damage,
@@ -42,8 +43,16 @@ export const DEFAULT_SEED_COUNT = 10;
 /** Default per-seed tick budget. */
 export const DEFAULT_TICK_BUDGET = 6000;
 
-/** Minimum win rate for the sweep to pass (no seed is unwinnable). */
-export const MIN_WIN_RATE = 0.8;
+/**
+ * Minimum win rate for the sweep to pass. The balance target is a challenging
+ * ~30-60% bot win rate (step 22): a sweep below this floor means the game is
+ * too punishing (seeds effectively unwinnable); above the ceiling it means the
+ * difficulty knobs were never turned.
+ */
+export const MIN_WIN_RATE = 0.3;
+
+/** Maximum win rate for the sweep to pass (the game must offer real challenge). */
+export const MAX_WIN_RATE = 0.7;
 
 /** Minimum median flips-per-run for the sweep to pass. */
 export const MIN_MEDIAN_FLIPS = 1;
@@ -203,7 +212,7 @@ export function runBalanceSweep(seedCount: number, tickBudget: number): BalanceR
  * Assert the balance gates on a report. Throws with a descriptive message on
  * the first failed gate. Gates:
  *  1. every seed reached a terminal state (no seed is stuck/unwinnable)
- *  2. win rate >= MIN_WIN_RATE (no seed is unwinnable in practice)
+ *  2. win rate is within [MIN_WIN_RATE, MAX_WIN_RATE] (challenging but winnable)
  *  3. median flips-per-run > MIN_MEDIAN_FLIPS (gravity is actually used)
  */
 export function assertBalanceGates(report: BalanceReport): void {
@@ -219,7 +228,13 @@ export function assertBalanceGates(report: BalanceReport): void {
   if (report.metrics.winRate < MIN_WIN_RATE) {
     throw new Error(
       `win rate ${(report.metrics.winRate * 100).toFixed(1)}% is below the ` +
-        `${(MIN_WIN_RATE * 100).toFixed(0)}% minimum: some seeds are unwinnable`,
+        `${(MIN_WIN_RATE * 100).toFixed(0)}% minimum: the game is too punishing`,
+    );
+  }
+  if (report.metrics.winRate > MAX_WIN_RATE) {
+    throw new Error(
+      `win rate ${(report.metrics.winRate * 100).toFixed(1)}% is above the ` +
+        `${(MAX_WIN_RATE * 100).toFixed(0)}% maximum: the game is too easy`,
     );
   }
   if (report.metrics.medianFlips <= MIN_MEDIAN_FLIPS) {
