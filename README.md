@@ -23,6 +23,7 @@ flips-per-run above 1).
 npm install
 npm run dev      # opens the game shell at http://localhost:5173
 npm test         # vitest run (full test suite)
+npm run lint     # eslint (incl. DOM-free guard on src/core)
 npm run build    # type-check + production build to dist/
 npm run sim -- --seed 7 --ticks 5000   # headless run summary
 npm run balance                            # balance sweep (writes balance-report.json)

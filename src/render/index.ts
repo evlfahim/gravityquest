@@ -13,8 +13,8 @@
  *  - HUD: Inertia charge meter + live Flux readout
  */
 
-import type { RunState } from '../core/index';
 import {
+  type RunState,
   activeZoneFlux,
   FLUX_THRESHOLD,
   INERTIA_MAX,

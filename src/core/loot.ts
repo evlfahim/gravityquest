@@ -12,8 +12,7 @@
  * step is a fixed-dt integration identical to the player physics.
  */
 
-import type { Level } from './level';
-import { Tile } from './level';
+import { Tile, type Level } from './level';
 import {
   FIXED_DT,
   GRAVITY_ACCEL,

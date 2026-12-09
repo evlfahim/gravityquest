@@ -12,8 +12,7 @@
  * damage/scoring (step 7).
  */
 
-import type { Level } from './level';
-import { Tile } from './level';
+import { Tile, type Level } from './level';
 
 /** Fixed simulation timestep in seconds. All physics advances in these units. */
 export const FIXED_DT = 1 / 60;

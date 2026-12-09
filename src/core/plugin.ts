@@ -85,7 +85,7 @@ export function createSession(seed: number): PluginSession {
   if (!Number.isInteger(seed)) {
     throw new TypeError('seed must be an integer');
   }
-  let run = createRun(seed);
+  const run = createRun(seed);
   const emitter = createEmitter();
   let destroyed = false;
 
