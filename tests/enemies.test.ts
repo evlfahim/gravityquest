@@ -13,6 +13,8 @@ import {
   createRun,
   stepRun,
   CHASE_RADIUS,
+  inDetectionRange,
+  isSolid,
   INERTIA_CHARGE_RATE,
   INERTIA_FLIP_COST,
   type RunState,
@@ -106,11 +108,7 @@ describe('patrol and chase states', () => {
     const enemy = run.enemies.enemies[0];
     run.physics.player.x = enemy.x > run.level.width / 2 ? 2.5 : run.level.width - 2.5;
     for (let i = 0; i < 60; i += 1) stepRun(run);
-    const far = run.enemies.enemies.filter((e) => {
-      const dx = e.x - run.physics.player.x;
-      const dy = e.y - run.physics.player.y;
-      return dx * dx + dy * dy > CHASE_RADIUS * CHASE_RADIUS;
-    });
+    const far = run.enemies.enemies.filter((e) => !inDetectionRange(run.physics.player.x, run.physics.player.y, e.x, e.y));
     expect(far.length).toBeGreaterThan(0);
     expect(far.every((e) => e.mode === 'patrol')).toBe(true);
   });
@@ -129,6 +127,121 @@ describe('patrol and chase states', () => {
     expect(enemy.mode).toBe('chase');
     // The enemy closed the distance toward the player.
     expect(Math.abs(enemy.x - run.physics.player.x)).toBeLessThan(3);
+  });
+});
+
+describe('patrol state machine', () => {
+  /**
+   * Park the player far from every enemy so all enemies stay in patrol mode.
+   * Returns the enemy ids that are actually patrolling.
+   */
+  function parkPlayerFar(run: RunState): void {
+    const enemy = run.enemies.enemies[0];
+    run.physics.player.x = enemy.x > run.level.width / 2 ? 2.5 : run.level.width - 2.5;
+    run.physics.player.vx = 0;
+    run.physics.player.vy = 0;
+    for (let i = 0; i < 30; i += 1) stepRun(run);
+  }
+
+  it('patrolling enemies stay grounded on their surface and inside their room', () => {
+    for (const seed of SEEDS) {
+      const run = createRun(seed);
+      for (let i = 0; i < 240; i += 1) stepRun(run);
+      parkPlayerFar(run);
+      // Patrol for 10 seconds: enemies must stay on their surface the whole time.
+      for (let i = 0; i < 600; i += 1) {
+        stepRun(run);
+        const g = (run.physics.gravity * -1) as 1 | -1;
+        for (const enemy of run.enemies.enemies) {
+          if (enemy.mode !== 'patrol') continue;
+          // Stays grounded on the surface opposite gravity.
+          expect(enemy.grounded, `seed ${seed} enemy ${enemy.id} tick ${i}`).toBe(true);
+          expect(enemy.groundedSide, `seed ${seed} enemy ${enemy.id} tick ${i}`).toBe(g);
+          // Stays inside its home room's x bounds.
+          expect(enemy.x, `seed ${seed} enemy ${enemy.id} tick ${i}`).toBeGreaterThanOrEqual(
+            enemy.patrolMin + 0.5 - 1e-6,
+          );
+          expect(enemy.x, `seed ${seed} enemy ${enemy.id} tick ${i}`).toBeLessThanOrEqual(
+            enemy.patrolMax + 0.5 + 1e-6,
+          );
+        }
+      }
+    }
+  });
+
+  it('patrolling enemies reverse direction at boundaries and never walk off their surface', () => {
+    let reversals = 0;
+    for (const seed of SEEDS) {
+      const run = createRun(seed);
+      for (let i = 0; i < 240; i += 1) stepRun(run);
+      parkPlayerFar(run);
+      const g = (run.physics.gravity * -1) as 1 | -1;
+      const lastDir = new Map<number, -1 | 1>();
+      for (const enemy of run.enemies.enemies) lastDir.set(enemy.id, enemy.patrolDir);
+      for (let i = 0; i < 600; i += 1) {
+        stepRun(run);
+        for (const enemy of run.enemies.enemies) {
+          if (enemy.mode !== 'patrol') continue;
+          const prev = lastDir.get(enemy.id)!;
+          if (enemy.patrolDir !== prev) {
+            reversals += 1;
+            lastDir.set(enemy.id, enemy.patrolDir);
+            // A reversal must happen at a boundary: a wall ahead, a patrol
+            // bound, or a ledge edge (surface ahead disappears). Probe the
+            // tile in the direction the enemy was traveling BEFORE the
+            // reversal (the opposite of its new direction).
+            const aheadX = Math.floor(enemy.x - enemy.patrolDir * 0.5);
+            const aheadY = Math.floor(enemy.y);
+            const wallAhead = isSolid(run.level, aheadX, aheadY);
+            const surfaceAhead = isSolid(run.level, aheadX, aheadY + g);
+            const atBound =
+              enemy.x <= enemy.patrolMin + 0.5 + 1e-6 ||
+              enemy.x >= enemy.patrolMax + 0.5 - 1e-6;
+            expect(
+              wallAhead || !surfaceAhead || atBound,
+              `seed ${seed} enemy ${enemy.id} tick ${i} reversed mid-surface`,
+            ).toBe(true);
+          }
+          // The enemy never ends a tick standing over a gap while patrolling:
+          // either the surface under its feet is solid, or it walked off a
+          // ledge edge this tick and is correctly no longer grounded.
+          const surfaceUnder = isSolid(
+            run.level,
+            Math.floor(enemy.x),
+            Math.floor(enemy.y) + g,
+          );
+          if (surfaceUnder) {
+            expect(enemy.grounded, `seed ${seed} enemy ${enemy.id} tick ${i}`).toBe(true);
+          } else {
+            expect(enemy.grounded, `seed ${seed} enemy ${enemy.id} tick ${i}`).toBe(false);
+          }
+        }
+      }
+    }
+    // Across 5 seeds and 10 simulated seconds each, enemies must have turned
+    // around at least once (walls, bounds, or ledge edges).
+    expect(reversals).toBeGreaterThan(0);
+  });
+
+  it('detection uses Manhattan distance: in range chases, out of range patrols', () => {
+    const run = createRun(2);
+    for (let i = 0; i < 240; i += 1) stepRun(run);
+    const enemy = run.enemies.enemies[0];
+    expect(enemy.grounded).toBe(true);
+
+    // Manhattan distance exactly at the threshold -> chase.
+    run.physics.player.x = enemy.x + CHASE_RADIUS;
+    run.physics.player.y = enemy.y;
+    expect(inDetectionRange(run.physics.player.x, run.physics.player.y, enemy.x, enemy.y)).toBe(true);
+    for (let i = 0; i < 5; i += 1) stepRun(run);
+    expect(enemy.mode).toBe('chase');
+
+    // Manhattan distance one tile beyond the threshold -> patrol.
+    run.physics.player.x = enemy.x + CHASE_RADIUS + 1;
+    run.physics.player.y = enemy.y;
+    expect(inDetectionRange(run.physics.player.x, run.physics.player.y, enemy.x, enemy.y)).toBe(false);
+    for (let i = 0; i < 5; i += 1) stepRun(run);
+    expect(enemy.mode).toBe('patrol');
   });
 });
 

@@ -12,9 +12,12 @@
  * once the enemy has settled.
  *
  * States:
- *  - 'patrol': walk back and forth inside the enemy's home room bounds.
- *  - 'chase':  the player is within CHASE_RADIUS and the enemy is grounded;
- *              the enemy walks horizontally toward the player.
+ *  - 'patrol': walk back and forth inside the enemy's home room bounds,
+ *              reversing direction at walls, patrol bounds, and ledge edges
+ *              (the surface ahead disappears under the enemy's feet).
+ *  - 'chase':  the player is within CHASE_RADIUS Manhattan distance and the
+ *              enemy is grounded; the enemy walks horizontally toward the
+ *              player.
  *
  * Pure data, zero DOM. Deterministic: spawning uses the seeded RNG and the
  * step is a fixed-dt integration identical to the player/loot physics.
@@ -68,8 +71,21 @@ export const PATROL_SPEED = 3;
 /** Chase walking speed in tiles per second. */
 export const CHASE_SPEED = 5;
 
-/** Distance (in tiles) within which a grounded enemy chases the player. */
+/**
+ * Manhattan distance (in tiles) within which a grounded enemy chases the
+ * player: |dx| + |dy| <= CHASE_RADIUS.
+ */
 export const CHASE_RADIUS = 7;
+
+/** True when the player is within CHASE_RADIUS Manhattan distance of a point. */
+export function inDetectionRange(
+  playerX: number,
+  playerY: number,
+  x: number,
+  y: number,
+): boolean {
+  return Math.abs(playerX - x) + Math.abs(playerY - y) <= CHASE_RADIUS;
+}
 
 /** True when a point in tile coordinates sits inside a solid tile. */
 function solidAtPoint(level: Level, x: number, y: number): boolean {
@@ -126,10 +142,10 @@ export function stepEnemies(level: Level, physics: PhysicsState, state: EnemySta
   const g = (physics.gravity * -1) as GravitySign;
 
   for (const enemy of state.enemies) {
-    // Decide behavior: chase when the player is close and the enemy is grounded.
+    // Decide behavior: chase when the player is within CHASE_RADIUS Manhattan
+    // distance and the enemy is grounded on its surface.
     const dx = player.x - enemy.x;
-    const dy = player.y - enemy.y;
-    const inRange = dx * dx + dy * dy <= CHASE_RADIUS * CHASE_RADIUS;
+    const inRange = inDetectionRange(player.x, player.y, enemy.x, enemy.y);
     enemy.mode = enemy.grounded && inRange ? 'chase' : 'patrol';
 
     // Horizontal intent.
@@ -157,6 +173,30 @@ export function stepEnemies(level: Level, physics: PhysicsState, state: EnemySta
       enemy.x = enemy.patrolMax + 0.5;
       if (enemy.mode === 'patrol') enemy.patrolDir = -1;
     }
+
+    // Ledge-edge check (patrol only): if the surface the enemy stands on ends
+    // ahead — the cell one step in the enemy's gravity direction from the tile
+    // ahead is no longer solid — reverse direction so the enemy never walks
+    // off the edge. The probe uses the direction of travel BEFORE any
+    // reversal this tick, so a wall-block reversal and a ledge-edge reversal
+    // can't cancel each other out.
+    if (enemy.mode === 'patrol' && enemy.grounded) {
+      const travelDir = enemy.vx !== 0
+        ? (Math.sign(enemy.vx) as -1 | 1)
+        : enemy.patrolDir;
+      const aheadX = Math.floor(enemy.x + travelDir * 0.5);
+      const aheadY = Math.floor(enemy.y);
+      const surfaceAhead = isSolid(level, aheadX, aheadY + g);
+      if (!surfaceAhead) {
+        enemy.patrolDir = (enemy.patrolDir * -1) as -1 | 1;
+      }
+    }
+
+    // Re-check ground contact after the horizontal move: the enemy may have
+    // walked off a ledge edge this tick. If the surface under its feet is
+    // gone, it is no longer grounded (it will fall under its effective
+    // gravity until it lands on the next surface).
+    enemy.grounded = isSolid(level, Math.floor(enemy.x), Math.floor(enemy.y) + g);
 
     // Vertical move under the enemy's effective (inverse) gravity.
     enemy.vy += GRAVITY_ACCEL * g * FIXED_DT;

@@ -12,3 +12,12 @@ Fixed enemy grounded-side test expectations in tests/enemies.test.ts:
 - Test 2 & 3: corrected to expect groundedSide === 1 when gravity is -1 (inverse of gravity), and groundedSide === -1 when gravity is +1. The implementation (groundedSide = -gravity) was already correct; the tests had the sign backwards.
 - Increased settle ticks from 300 to 600 in all flip tests so enemies have time to fall and land after a flip.
 Verification: `npm run test -- enemies` -> 8/8 pass. Full suite `npm test` -> 49/49 pass. `tsc --noEmit` clean.
+- 2026-12-09 13:05 Step 6 done: Step 6 complete. The enemy implementation (src/core/enemies.ts) was already correct — groundedSide = -gravity (the inverse of the run's gravity sign). The failures were in the tests: tests 2 and 3 expected groundedSide === -1 after flipping to gravity -1, but the correct inverse is +1. Fixed both expectations (groundedSide === 1 when gravity is -1; groundedSide === -1 when gravity is +1) and increased settle ticks from 300 to 600 in all flip tests so enemies have time to fall and land. Verification: `npm run test -- enemies` passes 8/8; full suite `npm test` passes 49/49 across 6 files; `tsc --noEmit` is clean. Logged completion in SENTRY-LOG.md.
+
+## 2026-12-09 Step 7 COMPLETE
+Implemented the enemy patrol state machine in src/core/enemies.ts:
+- Detection switched to Manhattan distance (|dx| + |dy| <= CHASE_RADIUS); new exported helper `inDetectionRange` (also re-exported from src/core/index.ts).
+- Added ledge-edge reversal: grounded patrolling enemies probe the tile ahead in their direction of travel; if the surface under it disappears (cell one step in the enemy's effective gravity is no longer solid), they reverse instead of walking off the edge. The probe uses the pre-reversal travel direction so a wall-block reversal and a ledge-edge reversal can't cancel.
+- Grounded flag re-checked after the horizontal move so an enemy that walks off a ledge is correctly airborne.
+- Patrol tests added to tests/enemies.test.ts: enemies stay grounded on their surface and inside room bounds for 600 ticks across 5 seeds; every direction reversal happens at a wall, patrol bound, or ledge edge; detection boundary test (Manhattan distance exactly CHASE_RADIUS -> chase, +1 -> patrol).
+Verification: `npm run test -- enemies` -> 11/11 pass. Full suite `npm test` -> 52/52 pass across 6 files. `tsc --noEmit` clean.

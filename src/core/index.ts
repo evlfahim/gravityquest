@@ -86,6 +86,7 @@ export {
   PATROL_SPEED,
   CHASE_SPEED,
   CHASE_RADIUS,
+  inDetectionRange,
   createEnemyState,
   stepEnemies,
 } from './enemies';
