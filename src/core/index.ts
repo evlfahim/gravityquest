@@ -453,3 +453,14 @@ export function onLootPicked(run: RunState): void {
 export function runLevelHash(run: RunState): string {
   return hashLevel(run.level);
 }
+
+// Autopilot bot (step 15): re-exported from the public core API. The bot only
+// drives runs through createRun/applyInput/stepRun and reads state from the
+// run object — no internal shortcuts.
+export {
+  createBotState,
+  botStep,
+  runBot,
+  type BotState,
+  type BotAction,
+} from './bot';

@@ -14,12 +14,24 @@
  * Pure data, zero DOM.
  */
 
-import type { RunState, InputAction } from './index';
-import { createRun, applyInput, stepRun, EXIT_RADIUS } from './index';
-import { isSolid, type GravitySign } from './physics';
-import { INERTIA_FLIP_COST } from './flip';
-import type { Level } from './level';
-import type { Enemy } from './enemies';
+// The bot drives runs exclusively through the public core API exported from
+// './index' (createRun, applyInput, stepRun, isSolid, INERTIA_FLIP_COST,
+// EXIT_RADIUS). Types are imported for readability only.
+import type {
+  RunState,
+  InputAction,
+  GravitySign,
+  Level,
+  Enemy,
+} from './index';
+import {
+  createRun,
+  applyInput,
+  stepRun,
+  isSolid,
+  INERTIA_FLIP_COST,
+  EXIT_RADIUS,
+} from './index';
 
 /** Distance (in tiles) to consider an enemy "near" for avoidance. */
 const ENEMY_AVOID_RADIUS = 5;
