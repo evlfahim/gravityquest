@@ -70,6 +70,12 @@ export interface PhysicsState {
   flux: FluxField;
   /** Tick index of the most recent committed flip (-1 if never flipped). */
   lastFlipTick: number;
+  /**
+   * Speed (tiles/second) the player hit the surface with on the most recent
+   * landing tick, reset to 0 on every other tick. The loft-slam resolver
+   * (step 10) reads this to tell a fast slam from a gentle landing.
+   */
+  lastImpactSpeed: number;
 }
 
 /** Create the flux field for a level, all zeros. */
@@ -94,6 +100,7 @@ export function createPhysicsState(level: Level): PhysicsState {
     },
     flux: createFluxField(level),
     lastFlipTick: -1,
+    lastImpactSpeed: 0,
   };
 }
 
@@ -198,6 +205,11 @@ function decayFlux(flux: FluxField): void {
 export function stepPhysics(level: Level, state: PhysicsState): void {
   const { player } = state;
 
+  // Impact speed is only meaningful on the tick the player lands; clear it
+  // first so a slam resolver reading it after this step sees only this tick's
+  // landing.
+  state.lastImpactSpeed = 0;
+
   // Gravity accelerates the player along the gravity vector.
   player.vy += GRAVITY_ACCEL * state.gravity * FIXED_DT;
 
@@ -212,6 +224,9 @@ export function stepPhysics(level: Level, state: PhysicsState): void {
   // Vertical move with surface snapping.
   player.y += player.vy * FIXED_DT;
   if (solidAtPoint(level, player.x, player.y)) {
+    // Record the impact speed BEFORE zeroing it: the loft-slam resolver
+    // couples damage to how fast the player hit the surface.
+    state.lastImpactSpeed = Math.abs(player.vy);
     if (player.vy > 0) {
       // Landed on the top edge of the solid cell below.
       player.y = Math.floor(player.y) - 1e-4;

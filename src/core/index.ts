@@ -34,9 +34,20 @@ import {
   stepEnemies,
   createPlayerHealth,
   resolveEnemyContact,
+  reapDeadEnemies,
+  HIT_INVULN_TICKS,
   type EnemyState,
   type PlayerHealth,
 } from './enemies';
+import {
+  createScoreState,
+  stepCombat,
+  resolveLoftSlam,
+  resolveDebrisImpact,
+  scoreFlip,
+  scoreLootCatch,
+  type ScoreState,
+} from './combat';
 
 export const CORE_VERSION = '0.2.0';
 
@@ -98,8 +109,33 @@ export {
   stepEnemies,
   createPlayerHealth,
   resolveEnemyContact,
+  reapDeadEnemies,
+  ENEMY_MAX_HP,
 } from './enemies';
 export type { EnemyState, Enemy, EnemyMode, PlayerHealth } from './enemies';
+export {
+  SLAM_MIN_IMPACT_SPEED,
+  SLAM_RADIUS,
+  SLAM_BASE_DAMAGE,
+  DEBRIS_BASE_DAMAGE,
+  FLUX_SCALE,
+  COMBO_WINDOW_TICKS,
+  COMBO_BASE_SCORE,
+  SLAM_BASE_SCORE,
+  DEBRIS_BASE_SCORE,
+  LOOT_BASE_SCORE,
+  createScoreState,
+  fluxActive,
+  fluxScaledDamage,
+  comboStep,
+  decayCombo,
+  resolveLoftSlam,
+  resolveDebrisImpact,
+  scoreLootCatch,
+  scoreFlip,
+  stepCombat,
+} from './combat';
+export type { ScoreState } from './combat';
 
 /** Input actions the shell (or bot) can send to the core. */
 export type InputAction =
@@ -123,6 +159,8 @@ export interface RunState {
   enemies: EnemyState;
   /** Player health: hit points, invulnerability frames, damage tally. */
   health: PlayerHealth;
+  /** Score + flip-combo multiplier state, coupled to the Gravity Flux field. */
+  score: ScoreState;
 }
 
 /** Create a fresh run for a deterministic seed. */
@@ -141,6 +179,7 @@ export function createRun(seed: number): RunState {
     loot: createLootState(level, createRng(seed ^ 0x10019)),
     enemies: createEnemyState(level, createRng(seed ^ 0x5eed5)),
     health: createPlayerHealth(),
+    score: createScoreState(),
   };
 }
 
@@ -157,6 +196,9 @@ export function applyInput(run: RunState, action: InputAction, heldMs = 0): void
       } else {
         if (releaseFlip(run.inertia)) {
           commitFlip(run.physics, run.tick);
+          // A committed flip chains the combo and scores — but only while the
+          // flux it just injected is above the threshold.
+          scoreFlip(run.physics, run.score, run.tick);
         }
       }
       break;
@@ -197,14 +239,44 @@ export function stepRun(run: RunState): void {
   if (run.health.invulnTicks > 0) {
     run.health.invulnTicks -= 1;
   }
+
+  // Flux-coupled combat (step 10): a fast landing slams nearby enemies and
+  // lofts nearby loot; a flip while airborne drops debris on the player's
+  // head. Both scale from the Gravity Flux magnitude and are zero below the
+  // threshold. Debris damage lands on the player's health (subject to the
+  // same invulnerability frames as enemy contact).
+  const slamDealt = resolveLoftSlam(
+    level,
+    physics,
+    run.enemies,
+    run.loot,
+    run.score,
+    run.tick,
+  );
+  if (slamDealt > 0) {
+    reapDeadEnemies(run.enemies);
+  }
+  const debrisDmg = resolveDebrisImpact(physics, run.score, run.tick);
+  if (debrisDmg > 0 && run.health.invulnTicks === 0) {
+    const applied = Math.min(debrisDmg, run.health.hp);
+    run.health.hp -= applied;
+    run.health.damageTaken += applied;
+    run.health.hits += 1;
+    run.health.invulnTicks = HIT_INVULN_TICKS;
+  }
+  // Combo bookkeeping: the multiplier decays once the flux window closes.
+  stepCombat(run.score, run.tick);
+
   const moved = Math.abs(physics.player.x - oldX);
   if (moved > 0) {
     addMoveCharge(inertia, moved);
   }
   // Loot is collectible only from its resting side; picking one up refills
-  // Inertia charge (loot is literally above you — flipping pays).
+  // Inertia charge (loot is literally above you — flipping pays) and scores
+  // base * multiplier while the flux is active.
   if (tryCollectLoot(physics, run.loot)) {
     addLootCharge(inertia);
+    scoreLootCatch(physics, run.score, run.tick);
   }
   run.tick += 1;
 }

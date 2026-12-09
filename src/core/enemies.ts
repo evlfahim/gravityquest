@@ -58,6 +58,11 @@ export interface Enemy {
   /** Patrol bounds (inclusive tile x range of the enemy's home room). */
   patrolMin: number;
   patrolMax: number;
+  /**
+   * Enemy hit points. Flux-scaled loft slams (step 10) deal damage here;
+   * an enemy at or below 0 hp is dead and removed from the state.
+   */
+  hp: number;
 }
 
 /** All enemies in a run. */
@@ -89,6 +94,9 @@ export const CONTACT_RADIUS = 0.9;
 
 /** Ticks of invulnerability granted to the player after taking a hit. */
 export const HIT_INVULN_TICKS = 45;
+
+/** Enemy hit points at spawn. */
+export const ENEMY_MAX_HP = 30;
 
 /** The player's health state, carried by the run. */
 export interface PlayerHealth {
@@ -195,10 +203,21 @@ export function createEnemyState(level: Level, rng: Rng): EnemyState {
         patrolDir: rng.chance(0.5) ? 1 : -1,
         patrolMin: room.x0,
         patrolMax: room.x1,
+        hp: ENEMY_MAX_HP,
       });
     }
   }
   return { enemies };
+}
+
+/**
+ * Remove dead enemies (hp <= 0) from the state. Called by the run loop after
+ * flux-scaled damage lands (step 10 loft slams). Returns the number removed.
+ */
+export function reapDeadEnemies(state: EnemyState): number {
+  const before = state.enemies.length;
+  state.enemies = state.enemies.filter((e) => e.hp > 0);
+  return before - state.enemies.length;
 }
 
 /**
