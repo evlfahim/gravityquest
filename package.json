@@ -1,0 +1,21 @@
+{
+  "name": "gravityquest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser roguelike where flipping gravity is the core verb.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "sim": "tsx src/cli/sim.ts",
+    "balance": "tsx src/cli/balance.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4",
+    "vite": "^5.4.8",
+    "vitest": "^2.1.2",
+    "tsx": "^4.19.1"
+  }
+}

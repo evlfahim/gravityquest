@@ -1,0 +1,41 @@
+# GravityQuest
+
+Browser roguelike where flipping gravity is the core verb: hold to charge a flip,
+the floor becomes the ceiling, loot rains upward, and everything chasing you is
+suddenly walking overhead.
+
+## Status
+
+Step 1 of the build plan is complete: repo scaffold (TypeScript strict, Vite,
+Vitest, npm scripts, `src/core` / `src/render` / `src/cli` folders) with a
+passing smoke test. Simulation, physics, loot, enemies, bot, renderer, and CLI
+land in later steps.
+
+## Run it locally
+
+```bash
+npm install
+npm run dev      # opens the game shell at http://localhost:5173
+npm test         # vitest run (full test suite)
+npm run build    # type-check + production build to dist/
+npm run sim -- --seed 7 --ticks 5000   # headless run summary (step 8)
+npm run balance                            # balance sweep (step 13)
+```
+
+## Architecture
+
+- `src/core` — pure simulation, zero DOM/canvas/window references. Runs
+  identically in Node (tests, CLI, bot) and the browser. Public API:
+  `createRun(seed)`, plus `step`/`input`/`getState`/`loadState` and an event
+  emitter as later steps add them.
+- `src/render` — rendering helpers and (step 10) the Canvas renderer.
+- `src/cli` — headless entry points: `sim.ts` (run summary) and `balance.ts`
+  (seed sweep writing `balance-report.json`).
+- `src/main.ts` + `index.html` — thin browser shell adapter over the core API.
+
+## Tests
+
+```bash
+npm test                          # everything
+npm run test -- core              # filter by name
+```
