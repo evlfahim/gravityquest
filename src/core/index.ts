@@ -144,6 +144,56 @@ export type InputAction =
   | 'moveRight'
   | 'moveStop';
 
+/** Number of floors in a run: clearing the exit portal on the last floor wins. */
+export const MAX_FLOORS = 5;
+
+/**
+ * Distance (in tiles) from the exit portal center within which touching the
+ * portal advances the run to the next floor.
+ */
+export const EXIT_RADIUS = 1.5;
+
+/** Run lifecycle status. */
+export type RunStatus = 'running' | 'won' | 'lost';
+
+/** Why a run ended (or 'none' while still running). */
+export type RunCause = 'none' | 'death' | 'escaped';
+
+/** Immutable snapshot of a run's outcome, printed by the CLI and used by tests. */
+export interface RunSummary {
+  seed: number;
+  status: RunStatus;
+  cause: RunCause;
+  /** Total ticks simulated. */
+  ticks: number;
+  /** Current floor (1-based). */
+  floor: number;
+  /** Floors cleared via the exit portal. */
+  floorsCleared: number;
+  score: number;
+  multiplier: number;
+  flips: number;
+  lootCollected: number;
+  enemiesAlive: number;
+  hp: number;
+  maxHp: number;
+  damageTaken: number;
+  hits: number;
+  slams: number;
+  debrisHits: number;
+  /** Hash of the level the run ended on (determinism checks). */
+  levelHash: string;
+}
+
+/**
+ * Derive the level seed for a floor deterministically from the run seed and
+ * the floor number. Floor 1 always uses the run seed itself.
+ */
+export function deriveFloorSeed(seed: number, floor: number): number {
+  if (floor === 1) return seed;
+  return (Math.imul(seed, 0x9e3779b1) ^ Math.imul(floor, 0x85ebca6b)) >>> 0;
+}
+
 /** Minimal run state; expanded by later steps (loot, enemies, scoring). */
 export interface RunState {
   seed: number;
@@ -161,6 +211,14 @@ export interface RunState {
   health: PlayerHealth;
   /** Score + flip-combo multiplier state, coupled to the Gravity Flux field. */
   score: ScoreState;
+  /** Current floor, 1-based. */
+  floor: number;
+  /** Floors cleared via the exit portal. */
+  floorsCleared: number;
+  /** Run lifecycle status. */
+  status: RunStatus;
+  /** Why the run ended ('none' while running). */
+  cause: RunCause;
 }
 
 /** Create a fresh run for a deterministic seed. */
@@ -180,6 +238,93 @@ export function createRun(seed: number): RunState {
     enemies: createEnemyState(level, createRng(seed ^ 0x5eed5)),
     health: createPlayerHealth(),
     score: createScoreState(),
+    floor: 1,
+    floorsCleared: 0,
+    status: 'running',
+    cause: 'none',
+  };
+}
+
+/**
+ * Advance the run to the next floor: a fresh level derived from the run seed
+ * and the new floor number, a fresh physics/loot/enemy state, and the player
+ * back at the new spawn point. Health, score, and Inertia carry over — the
+ * run is one continuous descent. Returns false when the run is not running.
+ */
+export function advanceFloor(run: RunState): boolean {
+  if (run.status !== 'running') return false;
+  const nextFloor = run.floor + 1;
+  const floorSeed = deriveFloorSeed(run.seed, nextFloor);
+  const level = generateLevel(floorSeed);
+  run.floor = nextFloor;
+  run.floorsCleared += 1;
+  run.level = level;
+  run.physics = createPhysicsState(level);
+  run.loot = createLootState(level, createRng(floorSeed ^ 0x10019));
+  run.enemies = createEnemyState(level, createRng(floorSeed ^ 0x5eed5));
+  run.moveDir = 0;
+  return true;
+}
+
+/**
+ * Check the exit portal for one tick. The portal is a point in tile
+ * coordinates; the player clears the floor by coming within EXIT_RADIUS of
+ * it. Clearing the last floor ends the run as a win ('escaped'); clearing any
+ * other floor advances to the next one. Returns true when the portal was
+ * touched this tick.
+ */
+export function checkExitPortal(run: RunState): boolean {
+  if (run.status !== 'running') return false;
+  const { player } = run.physics;
+  const dx = player.x - (run.level.exit.x + 0.5);
+  const dy = player.y - (run.level.exit.y + 0.5);
+  if (dx * dx + dy * dy > EXIT_RADIUS * EXIT_RADIUS) return false;
+  if (run.floor >= MAX_FLOORS) {
+    run.floorsCleared += 1;
+    run.status = 'won';
+    run.cause = 'escaped';
+    return true;
+  }
+  advanceFloor(run);
+  return true;
+}
+
+/**
+ * Check for death: the player at or below 0 hp ends the run as a loss.
+ * Returns true when the run just ended.
+ */
+export function checkDeath(run: RunState): boolean {
+  if (run.status !== 'running') return false;
+  if (run.health.hp <= 0) {
+    run.health.hp = 0;
+    run.status = 'lost';
+    run.cause = 'death';
+    return true;
+  }
+  return false;
+}
+
+/** Build an immutable summary snapshot of the run's current state. */
+export function summarizeRun(run: RunState): RunSummary {
+  return {
+    seed: run.seed,
+    status: run.status,
+    cause: run.cause,
+    ticks: run.tick,
+    floor: run.floor,
+    floorsCleared: run.floorsCleared,
+    score: run.score.score,
+    multiplier: run.score.multiplier,
+    flips: run.inertia.flips,
+    lootCollected: run.loot.collected,
+    enemiesAlive: run.enemies.enemies.length,
+    hp: run.health.hp,
+    maxHp: run.health.maxHp,
+    damageTaken: run.health.damageTaken,
+    hits: run.health.hits,
+    slams: run.score.slams,
+    debrisHits: run.score.debrisHits,
+    levelHash: hashLevel(run.level),
   };
 }
 
@@ -189,6 +334,8 @@ export function createRun(seed: number): RunState {
  * key (committing a flip only if the hold was long enough and charged).
  */
 export function applyInput(run: RunState, action: InputAction, heldMs = 0): void {
+  // A finished run ignores input: the simulation is frozen.
+  if (run.status !== 'running') return;
   switch (action) {
     case 'flip':
       if (heldMs > 0) {
@@ -220,6 +367,8 @@ export function applyInput(run: RunState, action: InputAction, heldMs = 0): void
  * refills Inertia charge proportional to tiles traveled.
  */
 export function stepRun(run: RunState): void {
+  // A finished run is frozen: stepping it further is a no-op.
+  if (run.status !== 'running') return;
   const { physics, inertia, level } = run;
   physics.player.vx = run.moveDir * MOVE_SPEED;
   const oldX = physics.player.x;
@@ -278,6 +427,15 @@ export function stepRun(run: RunState): void {
     addLootCharge(inertia);
     scoreLootCatch(physics, run.score, run.tick);
   }
+
+  // Run loop (step 11): death ends the run; touching the exit portal either
+  // clears the floor (advancing to the next one) or, on the last floor, wins
+  // the run. The tick counter advances either way.
+  if (checkDeath(run)) {
+    run.tick += 1;
+    return;
+  }
+  checkExitPortal(run);
   run.tick += 1;
 }
 
