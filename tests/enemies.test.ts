@@ -59,11 +59,12 @@ describe('grounded side is the inverse of the gravity sign', () => {
       committedFlip(run);
       expect(run.physics.gravity, `seed ${seed}`).toBe(-1);
       // Run long enough for enemies to fall to the floor and settle.
-      for (let i = 0; i < 300; i += 1) stepRun(run);
+      for (let i = 0; i < 600; i += 1) stepRun(run);
       for (const enemy of run.enemies.enemies) {
         expect(enemy.grounded, `seed ${seed} enemy ${enemy.id}`).toBe(true);
         // Headline: grounded side flipped to the inverse of the new gravity.
-        expect(enemy.groundedSide, `seed ${seed} enemy ${enemy.id}`).toBe(-1);
+        // Gravity is -1, so enemies stand on the floor -> groundedSide +1.
+        expect(enemy.groundedSide, `seed ${seed} enemy ${enemy.id}`).toBe(1);
       }
     }
   });
@@ -72,12 +73,14 @@ describe('grounded side is the inverse of the gravity sign', () => {
     const run = createRun(3);
     for (let i = 0; i < 240; i += 1) stepRun(run);
     committedFlip(run);
-    for (let i = 0; i < 300; i += 1) stepRun(run);
-    expect(run.enemies.enemies.every((e) => e.groundedSide === -1)).toBe(true);
-    committedFlip(run);
-    for (let i = 0; i < 300; i += 1) stepRun(run);
-    expect(run.physics.gravity).toBe(1);
+    for (let i = 0; i < 600; i += 1) stepRun(run);
+    // Gravity -1 -> enemies stand on the floor -> groundedSide +1.
     expect(run.enemies.enemies.every((e) => e.groundedSide === 1)).toBe(true);
+    committedFlip(run);
+    for (let i = 0; i < 600; i += 1) stepRun(run);
+    expect(run.physics.gravity).toBe(1);
+    // Gravity +1 -> enemies stand on the ceiling -> groundedSide -1.
+    expect(run.enemies.enemies.every((e) => e.groundedSide === -1)).toBe(true);
   });
 
   it('grounded side equals the inverse of gravity after every flip in a flip sequence', () => {
@@ -85,7 +88,7 @@ describe('grounded side is the inverse of the gravity sign', () => {
     for (let i = 0; i < 240; i += 1) stepRun(run);
     for (let flip = 0; flip < 4; flip += 1) {
       committedFlip(run);
-      for (let i = 0; i < 300; i += 1) stepRun(run);
+      for (let i = 0; i < 600; i += 1) stepRun(run);
       const inverse = (run.physics.gravity * -1) as 1 | -1;
       for (const enemy of run.enemies.enemies) {
         expect(enemy.grounded, `flip ${flip} enemy ${enemy.id}`).toBe(true);
