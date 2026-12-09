@@ -77,6 +77,77 @@ export const CHASE_SPEED = 5;
  */
 export const CHASE_RADIUS = 7;
 
+/** Maximum player hit points at the start of a run. */
+export const PLAYER_MAX_HP = 100;
+
+/** Hit points lost per enemy contact (before invulnerability frames). */
+export const CONTACT_DAMAGE = 15;
+
+/** Contact radius in tiles: an enemy within this Euclidean distance of the
+ * player's point mass deals damage on contact. */
+export const CONTACT_RADIUS = 0.9;
+
+/** Ticks of invulnerability granted to the player after taking a hit. */
+export const HIT_INVULN_TICKS = 45;
+
+/** The player's health state, carried by the run. */
+export interface PlayerHealth {
+  /** Current hit points, in [0, maxHp]. */
+  hp: number;
+  /** Maximum hit points. */
+  maxHp: number;
+  /** Remaining invulnerability ticks after the most recent hit (0 = vulnerable). */
+  invulnTicks: number;
+  /** Total hit points lost this run. */
+  damageTaken: number;
+  /** Number of hits taken this run. */
+  hits: number;
+}
+
+/** Create a fresh, full-health player. */
+export function createPlayerHealth(): PlayerHealth {
+  return {
+    hp: PLAYER_MAX_HP,
+    maxHp: PLAYER_MAX_HP,
+    invulnTicks: 0,
+    damageTaken: 0,
+    hits: 0,
+  };
+}
+
+/**
+ * Resolve enemy contact damage for one tick. An enemy within CONTACT_RADIUS
+ * of the player deals CONTACT_DAMAGE, subject to invulnerability frames:
+ * while invulnTicks > 0 no damage lands. Returns the damage dealt this tick
+ * (0 when no enemy touches the player or the player is invulnerable).
+ */
+export function resolveEnemyContact(
+  physics: PhysicsState,
+  state: EnemyState,
+  health: PlayerHealth,
+): number {
+  // Invulnerability frames are decremented by the run loop AFTER this call,
+  // so a hit taken on tick T blocks damage on ticks T+1 .. T+HIT_INVULN_TICKS
+  // (HIT_INVULN_TICKS protected ticks in total, counting the hit tick).
+  if (health.invulnTicks > 0) return 0;
+  let touching = false;
+  for (const enemy of state.enemies) {
+    const dx = enemy.x - physics.player.x;
+    const dy = enemy.y - physics.player.y;
+    if (dx * dx + dy * dy <= CONTACT_RADIUS * CONTACT_RADIUS) {
+      touching = true;
+      break;
+    }
+  }
+  if (!touching) return 0;
+  const dmg = Math.min(CONTACT_DAMAGE, health.hp);
+  health.hp -= dmg;
+  health.damageTaken += dmg;
+  health.hits += 1;
+  health.invulnTicks = HIT_INVULN_TICKS;
+  return dmg;
+}
+
 /** True when the player is within CHASE_RADIUS Manhattan distance of a point. */
 export function inDetectionRange(
   playerX: number,
@@ -197,6 +268,19 @@ export function stepEnemies(level: Level, physics: PhysicsState, state: EnemySta
     // gone, it is no longer grounded (it will fall under its effective
     // gravity until it lands on the next surface).
     enemy.grounded = isSolid(level, Math.floor(enemy.x), Math.floor(enemy.y) + g);
+
+    // Chase-mode ledge guard: a chasing enemy walks toward the player's x,
+    // but never steps off its surface — if the tile ahead has no surface
+    // under it, the enemy stops at the edge instead of falling.
+    if (enemy.mode === 'chase' && enemy.grounded && enemy.vx !== 0) {
+      const travelDir = Math.sign(enemy.vx) as -1 | 1;
+      const aheadX = Math.floor(enemy.x + travelDir * 0.5);
+      const aheadY = Math.floor(enemy.y);
+      if (!isSolid(level, aheadX, aheadY + g)) {
+        enemy.x = oldX;
+        enemy.vx = 0;
+      }
+    }
 
     // Vertical move under the enemy's effective (inverse) gravity.
     enemy.vy += GRAVITY_ACCEL * g * FIXED_DT;

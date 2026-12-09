@@ -32,7 +32,10 @@ import {
 import {
   createEnemyState,
   stepEnemies,
+  createPlayerHealth,
+  resolveEnemyContact,
   type EnemyState,
+  type PlayerHealth,
 } from './enemies';
 
 export const CORE_VERSION = '0.2.0';
@@ -86,11 +89,17 @@ export {
   PATROL_SPEED,
   CHASE_SPEED,
   CHASE_RADIUS,
+  PLAYER_MAX_HP,
+  CONTACT_DAMAGE,
+  CONTACT_RADIUS,
+  HIT_INVULN_TICKS,
   inDetectionRange,
   createEnemyState,
   stepEnemies,
+  createPlayerHealth,
+  resolveEnemyContact,
 } from './enemies';
-export type { EnemyState, Enemy, EnemyMode } from './enemies';
+export type { EnemyState, Enemy, EnemyMode, PlayerHealth } from './enemies';
 
 /** Input actions the shell (or bot) can send to the core. */
 export type InputAction =
@@ -112,6 +121,8 @@ export interface RunState {
   loot: LootState;
   /** Surface-bound enemies standing on the face opposite gravity. */
   enemies: EnemyState;
+  /** Player health: hit points, invulnerability frames, damage tally. */
+  health: PlayerHealth;
 }
 
 /** Create a fresh run for a deterministic seed. */
@@ -129,6 +140,7 @@ export function createRun(seed: number): RunState {
     moveDir: 0,
     loot: createLootState(level, createRng(seed ^ 0x10019)),
     enemies: createEnemyState(level, createRng(seed ^ 0x5eed5)),
+    health: createPlayerHealth(),
   };
 }
 
@@ -172,6 +184,19 @@ export function stepRun(run: RunState): void {
   stepPhysics(level, physics);
   stepLoot(level, physics, run.loot);
   stepEnemies(level, physics, run.enemies);
+  // Enemy contact damage: enemies within CONTACT_RADIUS deal CONTACT_DAMAGE
+  // (subject to invulnerability frames); taking a hit refills Inertia charge
+  // so surviving a hit is a resource decision, not pure punishment.
+  // The invulnerability counter is decremented AFTER contact resolution:
+  // resolveEnemyContact sets invulnTicks = HIT_INVULN_TICKS on the hit tick,
+  // so the window protects the hit tick plus the next HIT_INVULN_TICKS ticks.
+  const dealt = resolveEnemyContact(physics, run.enemies, run.health);
+  if (dealt > 0) {
+    addHitCharge(inertia);
+  }
+  if (run.health.invulnTicks > 0) {
+    run.health.invulnTicks -= 1;
+  }
   const moved = Math.abs(physics.player.x - oldX);
   if (moved > 0) {
     addMoveCharge(inertia, moved);

@@ -13,10 +13,17 @@ import {
   createRun,
   stepRun,
   CHASE_RADIUS,
+  CHASE_SPEED,
+  PATROL_SPEED,
+  PLAYER_MAX_HP,
+  CONTACT_DAMAGE,
+  CONTACT_RADIUS,
+  HIT_INVULN_TICKS,
   inDetectionRange,
   isSolid,
   INERTIA_CHARGE_RATE,
   INERTIA_FLIP_COST,
+  INERTIA_HIT_REGEN,
   type RunState,
 } from '../src/core';
 
@@ -229,19 +236,211 @@ describe('patrol state machine', () => {
     const enemy = run.enemies.enemies[0];
     expect(enemy.grounded).toBe(true);
 
-    // Manhattan distance exactly at the threshold -> chase.
-    run.physics.player.x = enemy.x + CHASE_RADIUS;
-    run.physics.player.y = enemy.y;
-    expect(inDetectionRange(run.physics.player.x, run.physics.player.y, enemy.x, enemy.y)).toBe(true);
-    for (let i = 0; i < 5; i += 1) stepRun(run);
+    // Manhattan distance exactly at the threshold -> chase. The player is
+    // pinned at a fixed absolute x: the enemy chases INTO the player, so the
+    // distance shrinks and stays inside the detection band.
+    const pin = (x: number): void => {
+      run.physics.player.x = x;
+      run.physics.player.y = enemy.y;
+      run.physics.player.vx = 0;
+      run.physics.player.vy = 0;
+    };
+    const startX = enemy.x;
+    pin(startX + CHASE_RADIUS);
+    for (let i = 0; i < 5; i += 1) {
+      pin(startX + CHASE_RADIUS);
+      stepRun(run);
+    }
     expect(enemy.mode).toBe('chase');
 
-    // Manhattan distance one tile beyond the threshold -> patrol.
-    run.physics.player.x = enemy.x + CHASE_RADIUS + 1;
-    run.physics.player.y = enemy.y;
+    // Manhattan distance one tile beyond the threshold -> patrol. The player
+    // is pinned one tile past the enemy's CURRENT position: the enemy is
+    // grounded and out of range, so it patrols and can never catch up.
+    pin(enemy.x + CHASE_RADIUS + 1);
     expect(inDetectionRange(run.physics.player.x, run.physics.player.y, enemy.x, enemy.y)).toBe(false);
+    for (let i = 0; i < 5; i += 1) {
+      pin(enemy.x + CHASE_RADIUS + 1);
+      stepRun(run);
+    }
+    expect(enemy.mode).toBe('patrol');
+  });
+});
+
+describe('chase state', () => {
+  it('a chasing enemy closes on the player at chase speed', () => {
+    const run = createRun(2);
+    for (let i = 0; i < 240; i += 1) stepRun(run);
+    const enemy = run.enemies.enemies[0];
+    expect(enemy.grounded).toBe(true);
+    // Put the player on the same surface, well within detection range but
+    // outside contact range so no damage lands during the approach.
+    run.physics.player.x = enemy.x + 4;
+    run.physics.player.y = enemy.y;
+    run.physics.player.vx = 0;
+    run.physics.player.vy = 0;
+    const startX = enemy.x;
+    for (let i = 0; i < 10; i += 1) stepRun(run);
+    expect(enemy.mode).toBe('chase');
+    // The enemy moved toward the player's x.
+    expect(enemy.x).toBeGreaterThan(startX);
+    // Chase speed is faster than patrol speed.
+    expect(CHASE_SPEED).toBeGreaterThan(PATROL_SPEED);
+    // Distance to the player shrank.
+    expect(Math.abs(enemy.x - run.physics.player.x)).toBeLessThan(4);
+  });
+
+  it('a chasing enemy never walks off its surface', () => {
+    for (const seed of SEEDS) {
+      const run = createRun(seed);
+      for (let i = 0; i < 240; i += 1) stepRun(run);
+      const g = (run.physics.gravity * -1) as 1 | -1;
+      for (const enemy of run.enemies.enemies) {
+        // Park the player right next to this enemy on its surface.
+        run.physics.player.x = enemy.x + 2;
+        run.physics.player.y = enemy.y;
+        run.physics.player.vx = 0;
+        run.physics.player.vy = 0;
+        for (let i = 0; i < 120; i += 1) {
+          // Keep the player pinned so the enemy keeps chasing.
+          run.physics.player.x = enemy.x + 2;
+          run.physics.player.y = enemy.y;
+          run.physics.player.vx = 0;
+          run.physics.player.vy = 0;
+          stepRun(run);
+          if (enemy.mode === 'chase' && enemy.grounded) {
+            expect(enemy.groundedSide, `seed ${seed} enemy ${enemy.id}`).toBe(g);
+          }
+        }
+      }
+    }
+  });
+
+  it('the enemy reverts to patrol when the player leaves detection range', () => {
+    const run = createRun(2);
+    for (let i = 0; i < 240; i += 1) stepRun(run);
+    const enemy = run.enemies.enemies[0];
+    // In range -> chase.
+    run.physics.player.x = enemy.x + 3;
+    run.physics.player.y = enemy.y;
+    for (let i = 0; i < 5; i += 1) stepRun(run);
+    expect(enemy.mode).toBe('chase');
+    // Out of range -> patrol again.
+    run.physics.player.x = enemy.x + CHASE_RADIUS + 2;
+    run.physics.player.y = enemy.y;
     for (let i = 0; i < 5; i += 1) stepRun(run);
     expect(enemy.mode).toBe('patrol');
+  });
+});
+
+describe('contact damage', () => {
+  it('an enemy touching the player deals damage and refills hit charge', () => {
+    const run = createRun(2);
+    for (let i = 0; i < 240; i += 1) stepRun(run);
+    const enemy = run.enemies.enemies[0];
+    // Drain charge so the hit regen is observable.
+    run.inertia.charge = 0;
+    // Park the player exactly on the enemy: contact.
+    run.physics.player.x = enemy.x;
+    run.physics.player.y = enemy.y;
+    run.physics.player.vx = 0;
+    run.physics.player.vy = 0;
+    expect(run.health.hp).toBe(PLAYER_MAX_HP);
+    stepRun(run);
+    expect(run.health.hp).toBe(PLAYER_MAX_HP - CONTACT_DAMAGE);
+    expect(run.health.hits).toBe(1);
+    expect(run.health.damageTaken).toBe(CONTACT_DAMAGE);
+    // The counter is decremented after contact resolution, so the tick the
+    // hit lands leaves HIT_INVULN_TICKS - 1 protected ticks remaining.
+    expect(run.health.invulnTicks).toBe(HIT_INVULN_TICKS - 1);
+    // Taking a hit refills Inertia charge.
+    expect(run.inertia.charge).toBeGreaterThan(0);
+    expect(run.inertia.charge).toBeLessThanOrEqual(INERTIA_HIT_REGEN);
+  });
+
+  it('invulnerability frames prevent repeated damage', () => {
+    const run = createRun(2);
+    for (let i = 0; i < 240; i += 1) stepRun(run);
+    const enemy = run.enemies.enemies[0];
+    run.physics.player.x = enemy.x;
+    run.physics.player.y = enemy.y;
+    run.physics.player.vx = 0;
+    run.physics.player.vy = 0;
+    stepRun(run);
+    const hpAfterFirstHit = run.health.hp;
+    // Stay in contact for the whole invulnerability window: no extra damage.
+    // The window spans HIT_INVULN_TICKS ticks: the hit tick itself plus the
+    // HIT_INVULN_TICKS - 1 ticks the counter protects afterwards. The player
+    // is pinned at a FIXED absolute x: the chasing enemy walks toward it and
+    // stays in contact, so any extra damage would mean the window leaked.
+    const pinX = enemy.x;
+    for (let i = 0; i < HIT_INVULN_TICKS - 1; i += 1) {
+      run.physics.player.x = pinX;
+      run.physics.player.y = enemy.y;
+      run.physics.player.vx = 0;
+      run.physics.player.vy = 0;
+      stepRun(run);
+    }
+    expect(run.health.hp).toBe(hpAfterFirstHit);
+    expect(run.health.hits).toBe(1);
+    // After the window expires, contact damage lands again.
+    run.physics.player.x = enemy.x;
+    run.physics.player.y = enemy.y;
+    run.physics.player.vx = 0;
+    run.physics.player.vy = 0;
+    stepRun(run);
+    expect(run.health.hp).toBe(hpAfterFirstHit - CONTACT_DAMAGE);
+    expect(run.health.hits).toBe(2);
+  });
+
+  it('no damage when no enemy is within contact range', () => {
+    const run = createRun(2);
+    for (let i = 0; i < 240; i += 1) stepRun(run);
+    // Park the player far from every enemy.
+    const enemy = run.enemies.enemies[0];
+    run.physics.player.x = enemy.x > run.level.width / 2 ? 2.5 : run.level.width - 2.5;
+    run.physics.player.y = enemy.y;
+    run.physics.player.vx = 0;
+    run.physics.player.vy = 0;
+    for (let i = 0; i < 60; i += 1) {
+      run.physics.player.vx = 0;
+      run.physics.player.vy = 0;
+      stepRun(run);
+    }
+    // Verify no enemy is actually near the player.
+    for (const e of run.enemies.enemies) {
+      const dx = e.x - run.physics.player.x;
+      const dy = e.y - run.physics.player.y;
+      expect(Math.sqrt(dx * dx + dy * dy)).toBeGreaterThan(CONTACT_RADIUS);
+    }
+    expect(run.health.hp).toBe(PLAYER_MAX_HP);
+    expect(run.health.hits).toBe(0);
+  });
+
+  it('damage is wired into the step loop: chasing into the player drains hp', () => {
+    const run = createRun(2);
+    for (let i = 0; i < 240; i += 1) stepRun(run);
+    const enemy = run.enemies.enemies[0];
+    // Pin the player at a fixed spot just outside contact range on the
+    // enemy's surface; the chasing enemy walks into it and the step loop
+    // applies the damage.
+    const pinX = enemy.x + 2;
+    const pin = (): void => {
+      run.physics.player.x = pinX;
+      run.physics.player.y = enemy.y;
+      run.physics.player.vx = 0;
+      run.physics.player.vy = 0;
+    };
+    pin();
+    let sawChase = false;
+    for (let i = 0; i < 120; i += 1) {
+      pin();
+      stepRun(run);
+      if (enemy.mode === 'chase') sawChase = true;
+      if (run.health.hits > 0) break;
+    }
+    expect(sawChase).toBe(true);
+    expect(run.health.hits).toBeGreaterThan(0);
+    expect(run.health.hp).toBeLessThan(PLAYER_MAX_HP);
   });
 });
 
